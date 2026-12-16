@@ -1,0 +1,3986 @@
+<!doctype html>
+<html lang="th">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#0f172a" />
+    <title>รายรับ-รายจ่าย &amp; เงินเก็บรายเดือน</title>
+    <!-- Tailwind CSS v3 CDN for immediate standalone browser execution -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Tesseract.js for client-side bank slip OCR (with graceful fallback if offline/blocked) -->
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      body {
+        font-family: 'Noto Sans Thai', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      }
+      .tabular-nums {
+        font-variant-numeric: tabular-nums;
+      }
+    </style>
+  </head>
+  <body class="bg-slate-100 text-slate-900 antialiased">
+    <div id="root"></div>
+
+    <!-- React 18 & Babel Standalone from jsdelivr for reliable standalone browser execution -->
+    <script crossorigin src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js"></script>
+    <script crossorigin src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@babel/standalone@7.26.4/babel.min.js"></script>
+
+    <script type="text/babel">
+      const { useEffect, useMemo, useRef, useState } = React;
+
+      // =========================================================================
+      // 1. Constants, Theme Presets & Formatting Helpers
+      // =========================================================================
+      const STORAGE_KEY = 'monthly_finance_tracker_v1';
+      const THEME_STORAGE_KEY = 'monthly_finance_theme_v1';
+
+      const THAI_MONTHS = [
+        'มกราคม',
+        'กุมภาพันธ์',
+        'มีนาคม',
+        'เมษายน',
+        'พฤษภาคม',
+        'มิถุนายน',
+        'กรกฎาคม',
+        'สิงหาคม',
+        'กันยายน',
+        'ตุลาคม',
+        'พฤศจิกายน',
+        'ธันวาคม',
+      ];
+
+      const THAI_MONTH_SHORT_MAP = {
+        'ม.ค.': '01',
+        'มค': '01',
+        'มกราคม': '01',
+        'ก.พ.': '02',
+        'กพ': '02',
+        'กุมภาพันธ์': '02',
+        'มี.ค.': '03',
+        'มีค': '03',
+        'มีนาคม': '03',
+        'เม.ย.': '04',
+        'เมย': '04',
+        'เมษายน': '04',
+        'พ.ค.': '05',
+        'พค': '05',
+        'พฤษภาคม': '05',
+        'มิ.ย.': '06',
+        'มิย': '06',
+        'มิถุนายน': '06',
+        'ก.ค.': '07',
+        'กค': '07',
+        'กรกฎาคม': '07',
+        'ส.ค.': '08',
+        'สค': '08',
+        'สิงหาคม': '08',
+        'ก.ย.': '09',
+        'กย': '09',
+        'กันยายน': '09',
+        'ต.ค.': '10',
+        'ตค': '10',
+        'ตุลาคม': '10',
+        'พ.ย.': '11',
+        'พย': '11',
+        'พฤศจิกายน': '11',
+        'ธ.ค.': '12',
+        'ธค': '12',
+        'ธันวาคม': '12',
+      };
+
+      const CATEGORY_OPTIONS = [
+        {
+          name: 'อาหาร/เครื่องดื่ม',
+          defaultType: 'expense',
+          chips: ['ข้าวกะเพรา', 'กาแฟ', 'มื้อเย็น', 'ของกินเล่น', 'โอนค่าอาหาร'],
+        },
+        {
+          name: 'เดินทาง',
+          defaultType: 'expense',
+          chips: ['ค่ารถไฟฟ้า', 'ค่าน้ำมัน', 'วินมอเตอร์ไซค์', 'ทางด่วน', 'ค่าโดยสาร'],
+        },
+        {
+          name: 'หอพัก/บิล',
+          defaultType: 'expense',
+          chips: ['ค่าเช่าหอ', 'ค่าไฟ', 'ค่าน้ำ', 'ค่าเน็ต/มือถือ'],
+        },
+        {
+          name: 'ของใช้',
+          defaultType: 'expense',
+          chips: ['ของใช้ส่วนตัว', 'ซักผ้า/ทำความสะอาด', 'ของใช้ในบ้าน', 'ช้อปปิ้งออนไลน์'],
+        },
+        {
+          name: 'บันเทิง/เกม',
+          defaultType: 'expense',
+          chips: ['ดูหนัง', 'เติมเกม', 'สตรีมมิ่ง', 'นัดเจอเพื่อน'],
+        },
+        {
+          name: 'เงินเก็บ/ออมเงิน',
+          defaultType: 'expense',
+          chips: ['ออมประจำเดือน', 'โอนเข้ากระปุก', 'กองทุน/ลงทุน'],
+        },
+        {
+          name: 'รายรับ/โบนัส',
+          defaultType: 'income',
+          chips: ['โบนัส', 'ฟรีแลนซ์', 'รับโอนเงิน', 'รายได้พิเศษ'],
+        },
+      ];
+
+      const THEME_PALETTES = {
+        emerald: {
+          id: 'emerald',
+          label: 'Emerald Mint',
+          swatch: 'bg-emerald-600',
+          ctaBg: 'bg-emerald-600 hover:bg-emerald-700',
+          accentText: 'text-emerald-600 dark:text-emerald-400',
+          accentSoftBg: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300',
+          barBg: 'bg-emerald-600',
+          focusBorder: 'focus:border-emerald-600',
+          chipActive:
+            'border-emerald-600 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300 dark:border-emerald-500',
+        },
+        ocean: {
+          id: 'ocean',
+          label: 'Ocean Slate',
+          swatch: 'bg-sky-600',
+          ctaBg: 'bg-sky-600 hover:bg-sky-700',
+          accentText: 'text-sky-600 dark:text-sky-400',
+          accentSoftBg: 'bg-sky-50 text-sky-700 dark:bg-sky-950/70 dark:text-sky-300',
+          barBg: 'bg-sky-600',
+          focusBorder: 'focus:border-sky-600',
+          chipActive:
+            'border-sky-600 bg-sky-50 text-sky-800 dark:bg-sky-950/70 dark:text-sky-300 dark:border-sky-500',
+        },
+        amber: {
+          id: 'amber',
+          label: 'Sunset Amber',
+          swatch: 'bg-amber-600',
+          ctaBg: 'bg-amber-600 hover:bg-amber-700',
+          accentText: 'text-amber-600 dark:text-amber-400',
+          accentSoftBg: 'bg-amber-50 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300',
+          barBg: 'bg-amber-600',
+          focusBorder: 'focus:border-amber-600',
+          chipActive:
+            'border-amber-600 bg-amber-50 text-amber-900 dark:bg-amber-950/70 dark:text-amber-300 dark:border-amber-500',
+        },
+        violet: {
+          id: 'violet',
+          label: 'Berry Violet',
+          swatch: 'bg-violet-600',
+          ctaBg: 'bg-violet-600 hover:bg-violet-700',
+          accentText: 'text-violet-600 dark:text-violet-400',
+          accentSoftBg: 'bg-violet-50 text-violet-700 dark:bg-violet-950/70 dark:text-violet-300',
+          barBg: 'bg-violet-600',
+          focusBorder: 'focus:border-violet-600',
+          chipActive:
+            'border-violet-600 bg-violet-50 text-violet-800 dark:bg-violet-950/70 dark:text-violet-300 dark:border-violet-500',
+        },
+      };
+
+      function loadThemeSettings() {
+        try {
+          const raw = window.localStorage.getItem(THEME_STORAGE_KEY);
+          if (!raw) {
+            return { preset: 'emerald', mode: 'light' };
+          }
+          const parsed = JSON.parse(raw);
+          return {
+            preset: THEME_PALETTES[parsed?.preset] ? parsed.preset : 'emerald',
+            mode: parsed?.mode === 'dark' ? 'dark' : 'light',
+          };
+        } catch {
+          return { preset: 'emerald', mode: 'light' };
+        }
+      }
+
+      function saveThemeSettings(theme) {
+        try {
+          window.localStorage.setItem(THEME_STORAGE_KEY, JSON.stringify(theme));
+        } catch (err) {
+          console.error('Failed to save theme settings:', err);
+        }
+      }
+
+      function toIsoDate(dateObj) {
+        const d = dateObj instanceof Date ? dateObj : new Date(dateObj);
+        if (Number.isNaN(d.getTime())) return toIsoDate(new Date());
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+        return `${y}-${m}-${day}`;
+      }
+
+      function toMonthKey(dateOrIso) {
+        if (typeof dateOrIso === 'string' && /^\d{4}-\d{2}/.test(dateOrIso)) {
+          return dateOrIso.slice(0, 7);
+        }
+        return toIsoDate(dateOrIso).slice(0, 7);
+      }
+
+      function shiftMonthKey(monthKey, deltaMonths) {
+        const [yStr, mStr] = monthKey.split('-');
+        const year = Number(yStr);
+        const monthIndex = Number(mStr) - 1 + deltaMonths;
+        const shifted = new Date(year, monthIndex, 1);
+        return `${shifted.getFullYear()}-${String(shifted.getMonth() + 1).padStart(2, '0')}`;
+      }
+
+      function formatThaiMonth(monthKey) {
+        const [yStr, mStr] = monthKey.split('-');
+        const year = Number(yStr);
+        const monthIdx = Number(mStr) - 1;
+        if (Number.isNaN(year) || Number.isNaN(monthIdx) || !THAI_MONTHS[monthIdx]) {
+          return monthKey;
+        }
+        return `${THAI_MONTHS[monthIdx]} ${year}`;
+      }
+
+      function formatBaht(amount) {
+        const num = Number(amount) || 0;
+        return num.toLocaleString('th-TH', {
+          minimumFractionDigits: Number.isInteger(num) ? 0 : 2,
+          maximumFractionDigits: 2,
+        });
+      }
+
+      function createUid(prefix = 'id') {
+        return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      }
+
+      // =========================================================================
+      // 2. Slip Image Compression, OCR & Smart Parsing Helpers
+      // =========================================================================
+      function readFileAsDataUrl(file) {
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(new Error('ไม่สามารถอ่านไฟล์รูปภาพได้'));
+          reader.readAsDataURL(file);
+        });
+      }
+
+      function loadImageElement(dataUrl) {
+        return new Promise((resolve, reject) => {
+          const img = new Image();
+          img.onload = () => resolve(img);
+          img.onerror = () => reject(new Error('ไม่สามารถโหลดรูปภาพสลิปได้'));
+          img.src = dataUrl;
+        });
+      }
+
+      /**
+       * Compresses a slip image into a compact JPEG thumbnail so localStorage stays safe
+       * and well within browser storage quotas.
+       */
+      async function compressSlipThumbnail(file, maxDimension = 640, quality = 0.72) {
+        const rawDataUrl = await readFileAsDataUrl(file);
+        const img = await loadImageElement(rawDataUrl);
+
+        let width = img.naturalWidth || img.width || maxDimension;
+        let height = img.naturalHeight || img.height || maxDimension;
+
+        if (width > maxDimension || height > maxDimension) {
+          if (width >= height) {
+            height = Math.round((height * maxDimension) / width);
+            width = maxDimension;
+          } else {
+            width = Math.round((width * maxDimension) / height);
+            height = maxDimension;
+          }
+        }
+
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, width);
+        canvas.height = Math.max(1, height);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          return { thumbnailDataUrl: rawDataUrl, ocrSourceDataUrl: rawDataUrl };
+        }
+
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+        const thumbnailDataUrl = canvas.toDataURL('image/jpeg', quality);
+
+        // Prepare a slightly larger high-contrast canvas for OCR recognition
+        const ocrMax = 1100;
+        let ow = img.naturalWidth || img.width || ocrMax;
+        let oh = img.naturalHeight || img.height || ocrMax;
+        if (ow > ocrMax || oh > ocrMax) {
+          if (ow >= oh) {
+            oh = Math.round((oh * ocrMax) / ow);
+            ow = ocrMax;
+          } else {
+            ow = Math.round((ow * ocrMax) / oh);
+            oh = ocrMax;
+          }
+        }
+        const ocrCanvas = document.createElement('canvas');
+        ocrCanvas.width = Math.max(1, ow);
+        ocrCanvas.height = Math.max(1, oh);
+        const ocrCtx = ocrCanvas.getContext('2d');
+        let ocrSourceDataUrl = thumbnailDataUrl;
+        if (ocrCtx) {
+          ocrCtx.filter = 'grayscale(100%) contrast(135%) brightness(105%)';
+          ocrCtx.drawImage(img, 0, 0, ocrCanvas.width, ocrCanvas.height);
+          ocrSourceDataUrl = ocrCanvas.toDataURL('image/jpeg', 0.85);
+        }
+
+        return { thumbnailDataUrl, ocrSourceDataUrl };
+      }
+
+      function normalizeYear(rawYear) {
+        let y = Number(rawYear);
+        if (Number.isNaN(y)) return null;
+        if (y < 100) {
+          // Two-digit year (e.g., 69 BE or 26 CE)
+          y = y >= 50 ? y + 2500 - 543 : y + 2000;
+        } else if (y > 2400) {
+          // Buddhist Era (พ.ศ.) -> Gregorian (ค.ศ.)
+          y -= 543;
+        }
+        if (y < 2000 || y > 2100) return null;
+        return y;
+      }
+
+      /**
+       * Parses OCR text and/or slip filename to extract amount, date, type, category, and note.
+       */
+      function parseSlipDetails(ocrText = '', fileName = '', referenceDate = new Date()) {
+        const cleanOcr = String(ocrText || '').trim();
+        const cleanFile = String(fileName || '').replace(/\.[^.]+$/, '');
+        const combined = `${cleanOcr}\n${cleanFile}`.trim();
+        const lower = combined.toLowerCase();
+
+        // 1. Detect transaction type (income vs expense)
+        let inferredType = 'expense';
+        const incomeHints = [
+          'รับโอน',
+          'เงินเข้า',
+          'โอนเงินเข้า',
+          'รับเงิน',
+          'โบนัส',
+          'เงินเดือน',
+          'ฟรีแลนซ์',
+          'refund',
+          'incoming',
+          'deposit',
+          'credit',
+        ];
+        if (incomeHints.some((kw) => lower.includes(kw))) {
+          inferredType = 'income';
+        }
+
+        // 2. Extract amount (prefer numbers near THB/บาท/จำนวน/ยอด/amount, else largest valid amount)
+        let inferredAmount = null;
+        const amountMatches = [];
+        const numberRegex =
+          /(?:บาท|thb|จำนวนเงิน|จำนวน|ยอดเงิน|ยอดโอน|ยอดชำระ|amount)?\s*[:\-]?\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)\s*(?:บาท|thb|บ\.)?/gi;
+
+        let match;
+        while ((match = numberRegex.exec(combined)) !== null) {
+          const rawNum = match[1].replaceAll(',', '');
+          const val = Number(rawNum);
+          if (!Number.isFinite(val) || val <= 0 || val > 50000000) continue;
+
+          // Skip probable year-like standalone 4-digit integers when no currency/label is present
+          const hasExplicitCurrencyOrLabel =
+            /บาท|thb|จำนวน|ยอด|amount|บ\./i.test(match[0]) || rawNum.includes('.');
+          if (!hasExplicitCurrencyOrLabel && /^[12][0-9]{3}$/.test(rawNum)) {
+            continue;
+          }
+
+          amountMatches.push({
+            value: val,
+            hasCurrencyOrLabel: hasExplicitCurrencyOrLabel,
+          });
+        }
+
+        if (amountMatches.length > 0) {
+          const labeled = amountMatches.filter((m) => m.hasCurrencyOrLabel);
+          const pool = labeled.length > 0 ? labeled : amountMatches;
+          pool.sort((a, b) => b.value - a.value);
+          inferredAmount = pool[0].value;
+        }
+
+        // 3. Extract date from OCR text or filename
+        let inferredDate = toIsoDate(referenceDate);
+        const numericDateMatch = combined.match(
+          /\b([0-3]?\d)[\/\-\.](0?\d|1[0-2])[\/\-\.](\d{2,4})\b/
+        );
+        if (numericDateMatch) {
+          const day = Number(numericDateMatch[1]);
+          const month = Number(numericDateMatch[2]);
+          const year = normalizeYear(numericDateMatch[3]);
+          if (year && month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+            inferredDate = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(
+              2,
+              '0'
+            )}`;
+          }
+        } else {
+          const thaiMonthMatch = combined.match(
+            /([0-3]?\d)\s*(ม\.ค\.|มค|มกราคม|ก\.พ\.|กพ|กุมภาพันธ์|มี\.ค\.|มีค|มีนาคม|เม\.ย\.|เมย|เมษายน|พ\.ค\.|พค|พฤษภาคม|มิ\.ย\.|มิย|มิถุนายน|ก\.ค\.|กค|กรกฎาคม|ส\.ค\.|สค|สิงหาคม|ก\.ย\.|กย|กันยายน|ต\.ค\.|ตค|ตุลาคม|พ\.ย\.|พย|พฤศจิกายน|ธ\.ค\.|ธค|ธันวาคม)\s*(\d{2,4})/i
+          );
+          if (thaiMonthMatch) {
+            const day = Number(thaiMonthMatch[1]);
+            const mCode = THAI_MONTH_SHORT_MAP[thaiMonthMatch[2].toLowerCase()];
+            const year = normalizeYear(thaiMonthMatch[3]);
+            if (year && mCode && day >= 1 && day <= 31) {
+              inferredDate = `${year}-${mCode}-${String(day).padStart(2, '0')}`;
+            }
+          }
+        }
+
+        // 4. Infer category & note
+        let inferredCategory = inferredType === 'income' ? 'รายรับ/โบนัส' : 'อาหาร/เครื่องดื่ม';
+        const categoryRules = [
+          {
+            category: 'หอพัก/บิล',
+            keywords: ['ค่าไฟ', 'การไฟฟ้า', 'ค่าน้ำ', 'การประปา', 'ค่าเช่า', 'หอพัก', 'เน็ต', 'มือถือ', 'ais', 'true', 'dtac', 'บิล'],
+          },
+          {
+            category: 'เดินทาง',
+            keywords: ['bts', 'mrt', 'รถไฟฟ้า', 'น้ำมัน', 'ptt', 'shell', 'ทางด่วน', 'grab', 'bolt', 'วิน', 'รถเมล์'],
+          },
+          {
+            category: 'อาหาร/เครื่องดื่ม',
+            keywords: ['กาแฟ', 'คาเฟ่', 'อาหาร', 'ข้าว', 'ชา', 'เครื่องดื่ม', 'ร้านอาหาร', 'เซเว่น', '7-eleven', 'kfc', 'starbucks', 'lineman', 'shopee food'],
+          },
+          {
+            category: 'ของใช้',
+            keywords: ['shopee', 'lazada', 'ของใช้', 'ซักรีด', 'ห้าง', 'makro', 'lotus', 'big c'],
+          },
+          {
+            category: 'บันเทิง/เกม',
+            keywords: ['หนัง', 'โรงหนัง', 'เกม', 'steam', 'netflix', 'spotify', 'youtube'],
+          },
+          {
+            category: 'เงินเก็บ/ออมเงิน',
+            keywords: ['ออม', 'เงินเก็บ', 'กระปุก', 'กองทุน', 'ลงทุน', 'หุ้น'],
+          },
+        ];
+
+        if (inferredType !== 'income') {
+          for (const rule of categoryRules) {
+            if (rule.keywords.some((kw) => lower.includes(kw))) {
+              inferredCategory = rule.category;
+              break;
+            }
+          }
+        }
+
+        const meaningfulLines = cleanOcr
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter(
+            (line) =>
+              line.length >= 2 &&
+              !/^(slip|e-slip|transfer|สำเร็จ|รายการสำเร็จ|โอนเงินสำเร็จ)$/i.test(line)
+          );
+
+        const inferredNote =
+          meaningfulLines[0]?.slice(0, 60) ||
+          cleanFile.replace(/[_-]+/g, ' ').trim().slice(0, 60) ||
+          (inferredType === 'income' ? 'สลิปเงินเข้า' : 'สลิปโอนเงิน');
+
+        return {
+          type: inferredType,
+          amount: inferredAmount,
+          date: inferredDate,
+          category: inferredCategory,
+          note: inferredNote,
+          rawText: cleanOcr,
+        };
+      }
+
+      /**
+       * Runs Tesseract.js OCR with Thai + English, falling back to English or clean fallback if CDN/worker fails.
+       */
+      async function runSlipOcr(ocrSourceDataUrl, fileName, referenceDate, onProgress) {
+        const tesseractGlobal = window.Tesseract;
+        if (!tesseractGlobal || typeof tesseractGlobal.recognize !== 'function') {
+          return {
+            parsed: parseSlipDetails('', fileName, referenceDate),
+            usedOcr: false,
+            warning:
+              'ไม่สามารถโหลดโมดูล OCR อัตโนมัติได้ ระบบจึงเติมข้อมูลเบื้องต้นจากชื่อไฟล์และวันที่ให้ กรุณาตรวจสอบยอดเงินก่อนบันทึกครับ',
+          };
+        }
+
+        const attemptRecognize = async (lang) => {
+          const result = await tesseractGlobal.recognize(ocrSourceDataUrl, lang, {
+            logger: (msg) => {
+              if (msg && msg.status === 'recognizing text' && typeof msg.progress === 'number') {
+                onProgress?.(Math.round(msg.progress * 100));
+              }
+            },
+          });
+          return String(result?.data?.text || '').trim();
+        };
+
+        try {
+          let text = '';
+          try {
+            text = await attemptRecognize('tha+eng');
+          } catch {
+            text = await attemptRecognize('eng');
+          }
+
+          const parsed = parseSlipDetails(text, fileName, referenceDate);
+          if (!text) {
+            return {
+              parsed,
+              usedOcr: false,
+              warning:
+                'อ่านตัวอักษรจากภาพสลิปได้น้อย กรุณาตรวจสอบหรือกรอกยอดเงินเพิ่มเติมก่อนบันทึกครับ',
+            };
+          }
+          return { parsed, usedOcr: true, warning: null };
+        } catch (err) {
+          console.warn('Slip OCR fallback triggered:', err);
+          return {
+            parsed: parseSlipDetails('', fileName, referenceDate),
+            usedOcr: false,
+            warning:
+              'อ่านตัวอักษรจากภาพไม่สำเร็จชั่วคราว ระบบเติมค่าเริ่มต้นให้แล้ว สามารถกรอกยอดเงินและรายละเอียดเองได้เลยครับ',
+          };
+        }
+      }
+
+      // =========================================================================
+      // 3. Initial Data, Empty State & LocalStorage Persistence
+      // =========================================================================
+      function createInitialFinanceState(referenceDate = new Date()) {
+        const currentMonth = toMonthKey(referenceDate);
+        const prevMonth = shiftMonthKey(currentMonth, -1);
+        const year = Number(currentMonth.slice(0, 4));
+        const month = Number(currentMonth.slice(5, 7));
+
+        const makeDay = (mKey, dayNum) => {
+          const clamped = String(Math.min(28, Math.max(1, dayNum))).padStart(2, '0');
+          return `${mKey}-${clamped}`;
+        };
+
+        return {
+          budgetsByMonth: {
+            [prevMonth]: {
+              monthKey: prevMonth,
+              baseSalary: 24000,
+              extraIncome: 2500,
+              monthlySavingsTarget: 5000,
+            },
+            [currentMonth]: {
+              monthKey: currentMonth,
+              baseSalary: 25000,
+              extraIncome: 3000,
+              monthlySavingsTarget: 6000,
+            },
+          },
+          transactions: [
+            {
+              id: 'tx-init-1',
+              monthKey: currentMonth,
+              type: 'income',
+              category: 'รายรับ/โบนัส',
+              amount: 3000,
+              date: makeDay(currentMonth, 3),
+              note: 'งานฟรีแลนซ์ออกแบบสไลด์',
+            },
+            {
+              id: 'tx-init-2',
+              monthKey: currentMonth,
+              type: 'expense',
+              category: 'หอพัก/บิล',
+              amount: 6800,
+              date: makeDay(currentMonth, 5),
+              note: 'ค่าเช่าห้องและส่วนกลาง',
+            },
+            {
+              id: 'tx-init-3',
+              monthKey: currentMonth,
+              type: 'expense',
+              category: 'อาหาร/เครื่องดื่ม',
+              amount: 145,
+              date: makeDay(currentMonth, 8),
+              note: 'ข้าวกะเพรา + ลาเต้เย็น',
+            },
+            {
+              id: 'tx-init-4',
+              monthKey: currentMonth,
+              type: 'expense',
+              category: 'เดินทาง',
+              amount: 520,
+              date: makeDay(currentMonth, 10),
+              note: 'เติมน้ำมันและรถไฟฟ้า',
+            },
+            {
+              id: 'tx-init-5',
+              monthKey: currentMonth,
+              type: 'expense',
+              category: 'ของใช้',
+              amount: 890,
+              date: makeDay(currentMonth, 12),
+              note: 'ของใช้ส่วนตัวและของใช้ในบ้าน',
+            },
+            {
+              id: 'tx-init-6',
+              monthKey: currentMonth,
+              type: 'expense',
+              category: 'บันเทิง/เกม',
+              amount: 450,
+              date: makeDay(currentMonth, 14),
+              note: 'ดูหนังรอบค่ำ',
+            },
+            {
+              id: 'tx-init-prev-1',
+              monthKey: prevMonth,
+              type: 'expense',
+              category: 'หอพัก/บิล',
+              amount: 6800,
+              date: makeDay(prevMonth, 5),
+              note: 'ค่าเช่าห้องเดือนก่อน',
+            },
+            {
+              id: 'tx-init-prev-2',
+              monthKey: prevMonth,
+              type: 'expense',
+              category: 'อาหาร/เครื่องดื่ม',
+              amount: 5400,
+              date: makeDay(prevMonth, 16),
+              note: 'ค่าอาหารรวมเดือนก่อน',
+            },
+            {
+              id: 'tx-init-prev-3',
+              monthKey: prevMonth,
+              type: 'expense',
+              category: 'เดินทาง',
+              amount: 2100,
+              date: makeDay(prevMonth, 20),
+              note: 'ค่าเดินทางเดือนก่อน',
+            },
+          ],
+          savingsGoals: [
+            {
+              id: 'goal-emergency',
+              title: 'เงินสำรองฉุกเฉิน',
+              targetAmount: 30000,
+              currentAmount: 9500,
+              deadline: `${year}-06-30`,
+              history: [
+                {
+                  id: 'led-1',
+                  action: 'deposit',
+                  amount: 9500,
+                  date: makeDay(currentMonth, 2),
+                  note: 'ยอดสะสมเริ่มต้น',
+                },
+              ],
+            },
+            {
+              id: 'goal-trip',
+              title: 'ทริปพักผ่อนสิ้นปี',
+              targetAmount: 15000,
+              currentAmount: 4500,
+              deadline: `${year}-${String(month).padStart(2, '0')}-28`,
+              history: [
+                {
+                  id: 'led-2',
+                  action: 'deposit',
+                  amount: 4500,
+                  date: makeDay(currentMonth, 4),
+                  note: 'กันงบเที่ยวไว้ล่วงหน้า',
+                },
+              ],
+            },
+          ],
+        };
+      }
+
+      function createEmptyFinanceState(referenceDate = new Date()) {
+        const currentMonth = toMonthKey(referenceDate);
+        return {
+          budgetsByMonth: {
+            [currentMonth]: {
+              monthKey: currentMonth,
+              baseSalary: 0,
+              extraIncome: 0,
+              monthlySavingsTarget: 0,
+            },
+          },
+          transactions: [],
+          savingsGoals: [],
+        };
+      }
+
+      function loadFinanceState(referenceDate = new Date()) {
+        try {
+          const raw = window.localStorage.getItem(STORAGE_KEY);
+          if (!raw) {
+            return createInitialFinanceState(referenceDate);
+          }
+          const parsed = JSON.parse(raw);
+          if (!parsed || typeof parsed !== 'object') {
+            return createInitialFinanceState(referenceDate);
+          }
+          return {
+            budgetsByMonth:
+              parsed.budgetsByMonth && typeof parsed.budgetsByMonth === 'object'
+                ? parsed.budgetsByMonth
+                : {},
+            transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
+            savingsGoals: Array.isArray(parsed.savingsGoals) ? parsed.savingsGoals : [],
+          };
+        } catch (err) {
+          console.error('Failed to load finance state:', err);
+          return createInitialFinanceState(referenceDate);
+        }
+      }
+
+      function saveFinanceState(state) {
+        try {
+          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch (err) {
+          console.error('Failed to save finance state:', err);
+        }
+      }
+
+      function clearStoredFinanceState() {
+        try {
+          window.localStorage.removeItem(STORAGE_KEY);
+        } catch (err) {
+          console.error('Failed to clear finance state:', err);
+        }
+      }
+
+      // =========================================================================
+      // 4. Calculation & Analytics Helpers
+      // =========================================================================
+      function getMonthBudget(state, monthKey) {
+        const existing = state.budgetsByMonth?.[monthKey];
+        if (existing) {
+          return {
+            monthKey,
+            baseSalary: Number(existing.baseSalary) || 0,
+            extraIncome: Number(existing.extraIncome) || 0,
+            monthlySavingsTarget: Number(existing.monthlySavingsTarget) || 0,
+          };
+        }
+        return {
+          monthKey,
+          baseSalary: 0,
+          extraIncome: 0,
+          monthlySavingsTarget: 0,
+        };
+      }
+
+      function calculateMonthlySummary(state, monthKey, referenceDate = new Date()) {
+        const budget = getMonthBudget(state, monthKey);
+        const monthTransactions = state.transactions
+          .filter((tx) => tx.monthKey === monthKey)
+          .sort((a, b) => b.date.localeCompare(a.date));
+
+        const loggedIncome = monthTransactions
+          .filter((tx) => tx.type === 'income')
+          .reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
+
+        const totalExpenses = monthTransactions
+          .filter((tx) => tx.type === 'expense')
+          .reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
+
+        const totalIncome = budget.baseSalary + budget.extraIncome + loggedIncome;
+        const netRemaining = totalIncome - totalExpenses - budget.monthlySavingsTarget;
+
+        const [yStr, mStr] = monthKey.split('-');
+        const year = Number(yStr);
+        const monthIdx = Number(mStr) - 1;
+        const daysInMonth = new Date(year, monthIdx + 1, 0).getDate();
+        const currentMonthKey = toMonthKey(referenceDate);
+
+        let remainingDays = daysInMonth;
+        if (monthKey === currentMonthKey) {
+          remainingDays = Math.max(1, daysInMonth - referenceDate.getDate() + 1);
+        } else if (monthKey < currentMonthKey) {
+          remainingDays = 1;
+        }
+
+        const dailyBudgetAverage =
+          netRemaining > 0 ? Math.floor(netRemaining / remainingDays) : 0;
+
+        return {
+          monthKey,
+          budget,
+          monthTransactions,
+          loggedIncome,
+          totalIncome,
+          totalExpenses,
+          netRemaining,
+          remainingDays,
+          dailyBudgetAverage,
+        };
+      }
+
+      function getAllExpenseCategories(transactions, monthKey) {
+        const expenses = transactions.filter(
+          (tx) => tx.monthKey === monthKey && tx.type === 'expense'
+        );
+        const total = expenses.reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
+        if (total <= 0) return [];
+
+        const map = new Map();
+        for (const tx of expenses) {
+          const cat = tx.category || 'ทั่วไป';
+          map.set(cat, (map.get(cat) || 0) + (Number(tx.amount) || 0));
+        }
+
+        return Array.from(map.entries())
+          .map(([category, amount]) => ({
+            category,
+            amount,
+            percentage: Math.round((amount / total) * 100),
+          }))
+          .sort((a, b) => b.amount - a.amount);
+      }
+
+      function getTopExpenseCategories(transactions, monthKey, limit = 3) {
+        return getAllExpenseCategories(transactions, monthKey).slice(0, limit);
+      }
+
+      function exportTransactionsToCsv(transactions, monthKey) {
+        const rows = transactions.filter((tx) => tx.monthKey === monthKey);
+        const header = [
+          'วันที่',
+          'เดือน',
+          'ประเภท',
+          'หมวดหมู่',
+          'ยอดเงิน (บาท)',
+          'หมายเหตุ',
+          'มีสลิป',
+        ];
+        const escapeCell = (val) => {
+          const str = String(val ?? '');
+          return `"${str.replaceAll('"', '""')}"`;
+        };
+        const lines = [
+          header.map(escapeCell).join(','),
+          ...rows.map((tx) =>
+            [
+              tx.date,
+              tx.monthKey,
+              tx.type === 'income' ? 'รายรับ' : 'รายจ่าย',
+              tx.category,
+              tx.amount,
+              tx.note ?? '',
+              tx.slip?.thumbnailDataUrl ? 'มีสลิป' : 'ไม่มี',
+            ]
+              .map(escapeCell)
+              .join(',')
+          ),
+        ];
+        return '\uFEFF' + lines.join('\n');
+      }
+
+      // =========================================================================
+      // 5. Slip Preview Modal Component
+      // =========================================================================
+      function SlipPreviewModal({ transaction, isDark, onClose }) {
+        if (!transaction || !transaction.slip?.thumbnailDataUrl) return null;
+
+        const { thumbnailDataUrl, fileName, ocrText, uploadedAt } = transaction.slip;
+        const isExpense = transaction.type === 'expense';
+
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-[2px]"
+            role="dialog"
+            aria-modal="true"
+            aria-label="ดูรูปสลิปและข้อความที่อ่านได้"
+          >
+            <div
+              className={`max-h-[90vh] w-full max-w-md overflow-y-auto rounded-3xl border p-5 shadow-2xl ${
+                isDark
+                  ? 'border-slate-700 bg-slate-900 text-slate-100'
+                  : 'border-slate-200 bg-white text-slate-900'
+              }`}
+            >
+              <div className="mb-3 flex items-start justify-between gap-2">
+                <div>
+                  <span
+                    className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                      isExpense
+                        ? 'bg-rose-500/15 text-rose-500'
+                        : 'bg-emerald-500/15 text-emerald-500'
+                    }`}
+                  >
+                    {isExpense ? 'รายจ่าย' : 'รายรับ'} · ฿{formatBaht(transaction.amount)}
+                  </span>
+                  <h2 className="mt-1 text-base font-bold">
+                    {transaction.note || transaction.category}
+                  </h2>
+                  <p className="text-xs text-slate-400">
+                    {transaction.category} · {transaction.date}
+                    {fileName ? ` · ${fileName}` : ''}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className={`rounded-xl px-3 py-1.5 text-xs font-semibold ${
+                    isDark
+                      ? 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  ปิด
+                </button>
+              </div>
+
+              <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-slate-950/5 dark:border-slate-800">
+                <img
+                  src={thumbnailDataUrl}
+                  alt={`สลิปของรายการ ${transaction.note || transaction.category}`}
+                  className="max-h-80 w-full object-contain"
+                />
+              </div>
+
+              {uploadedAt && (
+                <p className="mt-2 text-[11px] text-slate-400">
+                  แนบสลิปเมื่อ: {uploadedAt}
+                </p>
+              )}
+
+              <div
+                className={`mt-3 rounded-2xl border p-3 ${
+                  isDark
+                    ? 'border-slate-800 bg-slate-950/70'
+                    : 'border-slate-200 bg-slate-50'
+                }`}
+              >
+                <div className="mb-1 text-xs font-bold text-slate-500">
+                  ข้อความที่อ่านได้จากสลิป (OCR)
+                </div>
+                {ocrText ? (
+                  <pre className="whitespace-pre-wrap font-sans text-xs leading-relaxed text-slate-700 dark:text-slate-300">
+                    {ocrText}
+                  </pre>
+                ) : (
+                  <p className="text-xs text-slate-400">
+                    ไม่มีข้อความ OCR ที่บันทึกไว้สำหรับสลิปนี้
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      // =========================================================================
+      // 6. Bottom Navigation Component
+      // =========================================================================
+      function BottomNav({ activeTab, onChangeTab, theme, isDark }) {
+        const tabs = [
+          {
+            key: 'home',
+            label: 'หน้าหลัก',
+            icon: (active) => (
+              <svg
+                className={`h-5 w-5 ${active ? theme.accentText : 'text-slate-400'}`}
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M3 10.5L12 3l9 7.5V20a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1v-9.5z"
+                />
+              </svg>
+            ),
+          },
+          {
+            key: 'savings',
+            label: 'กระปุกเงินเก็บ',
+            icon: (active) => (
+              <svg
+                className={`h-5 w-5 ${active ? theme.accentText : 'text-slate-400'}`}
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M19 8c1.66 0 3 1.34 3 3 0 1.3-.84 2.4-2 2.82V17a2 2 0 01-2 2h-1l-1 2h-3l-1-2H9l-1 2H5l-1-2a2 2 0 01-2-2v-5.5C2 8.46 4.69 6 8 6h7c1.66 0 3 .9 3.65 2.24L19 8z"
+                />
+              </svg>
+            ),
+          },
+          {
+            key: 'summary',
+            label: 'สรุปสิ้นเดือน',
+            icon: (active) => (
+              <svg
+                className={`h-5 w-5 ${active ? theme.accentText : 'text-slate-400'}`}
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M9 17v-6m4 6V7m4 10v-3M5 21h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v14a2 2 0 002 2z"
+                />
+              </svg>
+            ),
+          },
+        ];
+
+        return (
+          <nav
+            aria-label="แถบนำทางหลัก"
+            className={`fixed bottom-0 left-1/2 z-30 w-full max-w-md -translate-x-1/2 border-t backdrop-blur-sm ${
+              isDark
+                ? 'border-slate-800 bg-slate-900/95'
+                : 'border-slate-200 bg-white/95'
+            }`}
+          >
+            <div className="grid grid-cols-3">
+              {tabs.map((tab) => {
+                const isActive = activeTab === tab.key;
+                return (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => onChangeTab(tab.key)}
+                    className={`flex flex-col items-center justify-center gap-1 py-2.5 text-xs font-semibold transition ${
+                      isActive
+                        ? theme.accentText
+                        : isDark
+                        ? 'text-slate-400 hover:text-slate-200'
+                        : 'text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    {tab.icon(isActive)}
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </nav>
+        );
+      }
+
+      // =========================================================================
+      // 7. Quick Expense & Slip Upload Sheet
+      // =========================================================================
+      function QuickExpenseSheet({
+        isOpen,
+        autoTriggerSlip,
+        onClearAutoTriggerSlip,
+        onClose,
+        onAddTransaction,
+        theme,
+        isDark,
+        referenceDate = new Date(),
+      }) {
+        const slipInputRef = useRef(null);
+        const [type, setType] = useState('expense');
+        const [amount, setAmount] = useState(0);
+        const [category, setCategory] = useState('อาหาร/เครื่องดื่ม');
+        const [date, setDate] = useState(() => toIsoDate(referenceDate));
+        const [note, setNote] = useState('');
+        const [slipData, setSlipData] = useState(null);
+        const [isScanningSlip, setIsScanningSlip] = useState(false);
+        const [ocrProgress, setOcrProgress] = useState(0);
+        const [slipFeedback, setSlipFeedback] = useState(null);
+
+        useEffect(() => {
+          if (isOpen) {
+            setType('expense');
+            setAmount(0);
+            setCategory('อาหาร/เครื่องดื่ม');
+            setDate(toIsoDate(referenceDate));
+            setNote('');
+            setSlipData(null);
+            setIsScanningSlip(false);
+            setOcrProgress(0);
+            setSlipFeedback(null);
+          }
+        }, [isOpen, referenceDate]);
+
+        useEffect(() => {
+          if (isOpen && autoTriggerSlip) {
+            const timer = window.setTimeout(() => {
+              slipInputRef.current?.click();
+              onClearAutoTriggerSlip?.();
+            }, 60);
+            return () => window.clearTimeout(timer);
+          }
+        }, [isOpen, autoTriggerSlip, onClearAutoTriggerSlip]);
+
+        if (!isOpen) return null;
+
+        const currentCategoryObj =
+          CATEGORY_OPTIONS.find((c) => c.name === category) || CATEGORY_OPTIONS[0];
+
+        const handleSelectType = (nextType) => {
+          setType(nextType);
+          if (nextType === 'income' && category !== 'รายรับ/โบนัส') {
+            setCategory('รายรับ/โบนัส');
+          } else if (nextType === 'expense' && category === 'รายรับ/โบนัส') {
+            setCategory('อาหาร/เครื่องดื่ม');
+          }
+        };
+
+        const handleAddIncrement = (inc) => {
+          setAmount((prev) => Math.max(0, (Number(prev) || 0) + inc));
+        };
+
+        const handleSlipFileChange = async (e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (!file) return;
+
+          setIsScanningSlip(true);
+          setOcrProgress(10);
+          setSlipFeedback(null);
+
+          try {
+            const { thumbnailDataUrl, ocrSourceDataUrl } = await compressSlipThumbnail(file);
+            setSlipData({
+              thumbnailDataUrl,
+              fileName: file.name,
+              ocrText: '',
+              uploadedAt: new Date().toLocaleString('th-TH'),
+            });
+
+            const { parsed, usedOcr, warning } = await runSlipOcr(
+              ocrSourceDataUrl,
+              file.name,
+              referenceDate,
+              (pct) => setOcrProgress(pct)
+            );
+
+            setSlipData({
+              thumbnailDataUrl,
+              fileName: file.name,
+              ocrText: parsed.rawText || '',
+              uploadedAt: new Date().toLocaleString('th-TH'),
+            });
+
+            if (parsed.type) setType(parsed.type);
+            if (parsed.amount && parsed.amount > 0) setAmount(parsed.amount);
+            if (parsed.date) setDate(parsed.date);
+            if (parsed.category) setCategory(parsed.category);
+            if (parsed.note) setNote(parsed.note);
+
+            setSlipFeedback(
+              warning ||
+                (usedOcr
+                  ? 'อ่านข้อมูลจากสลิปเรียบร้อยแล้ว โปรดตรวจสอบยอดเงินและหมวดหมู่ก่อนบันทึก'
+                  : 'แนบรูปสลิปและเติมข้อมูลเบื้องต้นแล้ว สามารถปรับแก้ก่อนบันทึกได้ครับ')
+            );
+          } catch (err) {
+            setSlipFeedback(
+              err instanceof Error
+                ? err.message
+                : 'เกิดข้อผิดพลาดระหว่างประมวลผลรูปสลิป'
+            );
+          } finally {
+            setIsScanningSlip(false);
+            setOcrProgress(100);
+          }
+        };
+
+        const handleSubmit = (e) => {
+          e.preventDefault();
+          const numericAmount = Number(amount) || 0;
+          if (numericAmount <= 0 || !date) return;
+
+          onAddTransaction({
+            monthKey: toMonthKey(date),
+            type,
+            category,
+            amount: numericAmount,
+            date,
+            note: note.trim() || undefined,
+            slip: slipData || undefined,
+          });
+          onClose();
+        };
+
+        const surfaceCard = isDark
+          ? 'border-slate-700 bg-slate-900 text-slate-100'
+          : 'border-slate-200 bg-white text-slate-900';
+        const subtleBox = isDark
+          ? 'border-slate-700 bg-slate-800/80 text-slate-200'
+          : 'border-slate-200 bg-slate-50 text-slate-800';
+        const inputStyle = `${theme.focusBorder} ${
+          isDark
+            ? 'border-slate-700 bg-slate-800 text-slate-100 placeholder:text-slate-500'
+            : 'border-slate-200 bg-white text-slate-900 placeholder:text-slate-400'
+        }`;
+
+        return (
+          <div
+            className="fixed inset-0 z-40 flex items-end justify-center bg-slate-950/60 backdrop-blur-[1px]"
+            role="dialog"
+            aria-modal="true"
+            aria-label="จดรายจ่ายหรือรายรับด่วนและอัพโหลดสลิป"
+          >
+            <div
+              className={`max-h-[92vh] w-full max-w-md overflow-y-auto rounded-t-3xl border-t p-5 pb-7 shadow-2xl ${surfaceCard}`}
+            >
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-bold">จดรายการไว / อัพโหลดสลิป</h2>
+                  <p className="text-xs text-slate-400">
+                    กดบวกยอดด่วนหรืออัพโหลดสลิปเพื่อช่วยอ่านยอดเงินและวันที่อัตโนมัติ
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-medium ${
+                    isDark ? 'text-slate-400 hover:bg-slate-800' : 'text-slate-500 hover:bg-slate-100'
+                  }`}
+                >
+                  ปิด
+                </button>
+              </div>
+
+              {/* Slip Upload Trigger & Preview */}
+              <div className={`mb-3.5 rounded-2xl border p-3 ${subtleBox}`}>
+                <input
+                  ref={slipInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleSlipFileChange}
+                  className="hidden"
+                />
+
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-xs font-semibold">สลิปโอนเงิน / ใบเสร็จ</div>
+                  <div className="flex items-center gap-1.5">
+                    {slipData && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSlipData(null);
+                          setSlipFeedback(null);
+                        }}
+                        className="rounded-lg px-2 py-1 text-[11px] font-medium text-rose-500 hover:bg-rose-500/10"
+                      >
+                        เอาสลิปออก
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={isScanningSlip}
+                      onClick={() => slipInputRef.current?.click()}
+                      className={`rounded-xl px-3 py-1.5 text-xs font-bold text-white shadow-2xs transition disabled:opacity-60 ${theme.ctaBg}`}
+                    >
+                      {isScanningSlip
+                        ? `กำลังอ่านสลิป ${ocrProgress}%`
+                        : slipData
+                        ? 'เปลี่ยนสลิป'
+                        : 'อัพโหลดสลิป'}
+                    </button>
+                  </div>
+                </div>
+
+                {slipData?.thumbnailDataUrl && (
+                  <div className="mt-2.5 flex items-center gap-3">
+                    <img
+                      src={slipData.thumbnailDataUrl}
+                      alt="ตัวอย่างสลิปที่อัพโหลด"
+                      className="h-16 w-16 rounded-xl border border-slate-300/60 object-cover dark:border-slate-700"
+                    />
+                    <div className="min-w-0 flex-1 text-xs">
+                      <div className="truncate font-semibold">{slipData.fileName || 'สลิปโอนเงิน'}</div>
+                      <div className="mt-0.5 text-[11px] text-slate-400">
+                        ย่อขนาดอัตโนมัติพร้อมเก็บในเครื่องแล้ว
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {slipFeedback && (
+                  <p className="mt-2 rounded-xl bg-amber-500/10 px-2.5 py-1.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                    {slipFeedback}
+                  </p>
+                )}
+              </div>
+
+              <form onSubmit={handleSubmit} className="space-y-3.5">
+                {/* ประเภทรายการ */}
+                <div
+                  className={`grid grid-cols-2 gap-2 rounded-xl p-1 text-xs font-semibold ${
+                    isDark ? 'bg-slate-800' : 'bg-slate-100'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleSelectType('expense')}
+                    className={`rounded-lg py-2 transition ${
+                      type === 'expense'
+                        ? isDark
+                          ? 'bg-slate-900 text-rose-400 shadow-sm'
+                          : 'bg-white text-rose-600 shadow-sm'
+                        : 'text-slate-500'
+                    }`}
+                  >
+                    รายจ่าย
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectType('income')}
+                    className={`rounded-lg py-2 transition ${
+                      type === 'income'
+                        ? isDark
+                          ? 'bg-slate-900 text-emerald-400 shadow-sm'
+                          : 'bg-white text-emerald-700 shadow-sm'
+                        : 'text-slate-500'
+                    }`}
+                  >
+                    รายรับ
+                  </button>
+                </div>
+
+                {/* ยอดเงิน + ปุ่มบวกยอดด่วน (+20, +50, +100, +300, +500) */}
+                <div className={`rounded-2xl border p-3 ${subtleBox}`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <label htmlFor="quick-amount-input" className="text-xs font-semibold text-slate-500">
+                      ยอดเงิน (บาท)
+                    </label>
+                    {amount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setAmount(0)}
+                        className="rounded-md px-2 py-0.5 text-xs font-medium text-slate-400 hover:text-slate-700"
+                      >
+                        รีเซ็ตยอด
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="mt-1.5 flex items-center gap-1">
+                    <span className="text-lg font-bold text-slate-400">฿</span>
+                    <input
+                      id="quick-amount-input"
+                      type="number"
+                      min={0}
+                      step="any"
+                      value={amount === 0 ? '' : amount}
+                      placeholder="0"
+                      onChange={(e) => setAmount(Math.max(0, Number(e.target.value) || 0))}
+                      className="w-full bg-transparent text-2xl font-bold tabular-nums focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="mt-2.5 grid grid-cols-5 gap-1.5">
+                    {[20, 50, 100, 300, 500].map((inc) => (
+                      <button
+                        key={inc}
+                        type="button"
+                        onClick={() => handleAddIncrement(inc)}
+                        className={`rounded-xl border py-1.5 text-xs font-bold shadow-2xs transition active:scale-95 tabular-nums ${
+                          isDark
+                            ? 'border-slate-700 bg-slate-900 text-slate-200 hover:border-slate-500'
+                            : 'border-slate-200 bg-white text-slate-800 hover:border-slate-400'
+                        }`}
+                      >
+                        +{inc}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* หมวดหมู่และวันที่ */}
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold">หมวดหมู่</label>
+                    <select
+                      value={category}
+                      onChange={(e) => setCategory(e.target.value)}
+                      className={`w-full rounded-xl border px-3 py-2 text-xs font-medium focus:outline-none ${inputStyle}`}
+                    >
+                      {CATEGORY_OPTIONS.map((c) => (
+                        <option key={c.name} value={c.name}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold">วันที่</label>
+                    <input
+                      type="date"
+                      required
+                      value={date}
+                      onChange={(e) => setDate(e.target.value)}
+                      className={`w-full rounded-xl border px-3 py-2 text-xs focus:outline-none ${inputStyle}`}
+                    />
+                  </div>
+                </div>
+
+                {/* หมายเหตุและชิปคำด่วน */}
+                <div>
+                  <label className="mb-1 block text-xs font-semibold">หมายเหตุ</label>
+                  <input
+                    type="text"
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                    placeholder="เช่น กาแฟเย็น, ค่ารถไฟฟ้า..."
+                    className={`w-full rounded-xl border px-3 py-2 text-sm focus:outline-none ${inputStyle}`}
+                  />
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {currentCategoryObj.chips.map((chip) => (
+                      <button
+                        key={chip}
+                        type="button"
+                        onClick={() => setNote(chip)}
+                        className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                          note === chip
+                            ? theme.chipActive
+                            : isDark
+                            ? 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700'
+                            : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+                        }`}
+                      >
+                        {chip}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={(Number(amount) || 0) <= 0 || isScanningSlip}
+                  className={`w-full rounded-2xl py-3 text-sm font-bold text-white shadow-sm transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-40 ${theme.ctaBg}`}
+                >
+                  บันทึกรายการ (฿{formatBaht(amount)})
+                </button>
+              </form>
+            </div>
+          </div>
+        );
+      }
+
+      // =========================================================================
+      // 8. Monthly Budget Modal
+      // =========================================================================
+      function MonthlyBudgetModal({
+        isOpen,
+        monthKey,
+        currentBudget,
+        onClose,
+        onSaveBudget,
+        theme,
+        isDark,
+      }) {
+        const [baseSalary, setBaseSalary] = useState('');
+        const [extraIncome, setExtraIncome] = useState('');
+        const [savingsTarget, setSavingsTarget] = useState('');
+
+        useEffect(() => {
+          if (isOpen && currentBudget) {
+            setBaseSalary(String(currentBudget.baseSalary ?? 0));
+            setExtraIncome(String(currentBudget.extraIncome ?? 0));
+            setSavingsTarget(String(currentBudget.monthlySavingsTarget ?? 0));
+          }
+        }, [isOpen, currentBudget]);
+
+        if (!isOpen) return null;
+
+        const handleSubmit = (e) => {
+          e.preventDefault();
+          onSaveBudget({
+            monthKey,
+            baseSalary: Math.max(0, Number(baseSalary) || 0),
+            extraIncome: Math.max(0, Number(extraIncome) || 0),
+            monthlySavingsTarget: Math.max(0, Number(savingsTarget) || 0),
+          });
+          onClose();
+        };
+
+        const inputStyle = `${theme.focusBorder} ${
+          isDark
+            ? 'border-slate-700 bg-slate-800 text-slate-100'
+            : 'border-slate-200 bg-white text-slate-900'
+        }`;
+
+        return (
+          <div
+            className="fixed inset-0 z-40 flex items-end justify-center bg-slate-950/60 backdrop-blur-[1px]"
+            role="dialog"
+            aria-modal="true"
+            aria-label="ตั้งงบประมาณประจำเดือน"
+          >
+            <div
+              className={`w-full max-w-md rounded-t-3xl border-t p-5 pb-7 shadow-2xl ${
+                isDark
+                  ? 'border-slate-700 bg-slate-900 text-slate-100'
+                  : 'border-slate-200 bg-white text-slate-900'
+              }`}
+            >
+              <div className="mb-3 flex items-center justify-between">
+                <div>
+                  <h2 className="text-base font-bold">
+                    ตั้งงบเดือน {formatThaiMonth(monthKey)}
+                  </h2>
+                  <p className="text-xs text-slate-400">
+                    กำหนดเงินเดือน รายรับเสริม และเป้าหมายการออมประจำเดือน
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-medium ${
+                    isDark ? 'text-slate-400 hover:bg-slate-800' : 'text-slate-500 hover:bg-slate-100'
+                  }`}
+                >
+                  ปิด
+                </button>
+              </div>
+
+              <form onSubmit={handleSubmit} className="space-y-3">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold">
+                    เงินเดือนประจำ (บาท)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="any"
+                    value={baseSalary}
+                    onChange={(e) => setBaseSalary(e.target.value)}
+                    className={`w-full rounded-xl border px-3 py-2 text-sm font-semibold tabular-nums focus:outline-none ${inputStyle}`}
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold">
+                    รายรับเสริมที่คาดว่าจะได้รับ (บาท)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="any"
+                    value={extraIncome}
+                    onChange={(e) => setExtraIncome(e.target.value)}
+                    className={`w-full rounded-xl border px-3 py-2 text-sm font-semibold tabular-nums focus:outline-none ${inputStyle}`}
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold">
+                    เป้าหมายเงินออมประจำเดือน (บาท)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="any"
+                    value={savingsTarget}
+                    onChange={(e) => setSavingsTarget(e.target.value)}
+                    className={`w-full rounded-xl border px-3 py-2 text-sm font-semibold tabular-nums focus:outline-none ${inputStyle}`}
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  className={`mt-2 w-full rounded-2xl py-3 text-sm font-bold text-white shadow-sm transition active:scale-[0.99] ${theme.ctaBg}`}
+                >
+                  บันทึกงบประมาณเดือนนี้
+                </button>
+              </form>
+            </div>
+          </div>
+        );
+      }
+
+      // =========================================================================
+      // 9. Edit Transaction Modal (With Slip Attach / Replace / Remove)
+      // =========================================================================
+      function EditTransactionModal({
+        transaction,
+        onClose,
+        onSaveTransaction,
+        theme,
+        isDark,
+        referenceDate = new Date(),
+      }) {
+        const editSlipInputRef = useRef(null);
+        const [type, setType] = useState('expense');
+        const [amountInput, setAmountInput] = useState('0');
+        const [category, setCategory] = useState('อาหาร/เครื่องดื่ม');
+        const [date, setDate] = useState('');
+        const [note, setNote] = useState('');
+        const [slipData, setSlipData] = useState(null);
+        const [isScanningSlip, setIsScanningSlip] = useState(false);
+
+        useEffect(() => {
+          if (transaction) {
+            setType(transaction.type || 'expense');
+            setAmountInput(String(transaction.amount ?? 0));
+            setCategory(transaction.category || 'อาหาร/เครื่องดื่ม');
+            setDate(transaction.date || '');
+            setNote(transaction.note ?? '');
+            setSlipData(transaction.slip ? { ...transaction.slip } : null);
+            setIsScanningSlip(false);
+          }
+        }, [transaction]);
+
+        if (!transaction) return null;
+
+        const numericAmount = Number(amountInput) || 0;
+        const categoryList = CATEGORY_OPTIONS.some((c) => c.name === category)
+          ? CATEGORY_OPTIONS
+          : [{ name: category, defaultType: type }, ...CATEGORY_OPTIONS];
+
+        const handleReplaceSlip = async (e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (!file) return;
+
+          setIsScanningSlip(true);
+          try {
+            const { thumbnailDataUrl, ocrSourceDataUrl } = await compressSlipThumbnail(file);
+            const { parsed } = await runSlipOcr(ocrSourceDataUrl, file.name, referenceDate);
+            setSlipData({
+              thumbnailDataUrl,
+              fileName: file.name,
+              ocrText: parsed.rawText || slipData?.ocrText || '',
+              uploadedAt: new Date().toLocaleString('th-TH'),
+            });
+            if (parsed.amount && parsed.amount > 0 && (!numericAmount || numericAmount <= 0)) {
+              setAmountInput(String(parsed.amount));
+            }
+          } finally {
+            setIsScanningSlip(false);
+          }
+        };
+
+        const handleSubmit = (e) => {
+          e.preventDefault();
+          if (numericAmount <= 0 || !date) return;
+
+          onSaveTransaction({
+            ...transaction,
+            type,
+            amount: numericAmount,
+            category: category.trim() || 'ทั่วไป',
+            date,
+            monthKey: toMonthKey(date),
+            note: note.trim() || undefined,
+            slip: slipData || undefined,
+          });
+          onClose();
+        };
+
+        const inputStyle = `${theme.focusBorder} ${
+          isDark
+            ? 'border-slate-700 bg-slate-800 text-slate-100 placeholder:text-slate-500'
+            : 'border-slate-200 bg-white text-slate-900 placeholder:text-slate-400'
+        }`;
+
+        return (
+          <div
+            className="fixed inset-0 z-40 flex items-end justify-center bg-slate-950/60 backdrop-blur-[1px]"
+            role="dialog"
+            aria-modal="true"
+            aria-label="แก้ไขรายการ"
+          >
+            <div
+              className={`max-h-[92vh] w-full max-w-md overflow-y-auto rounded-t-3xl border-t p-5 pb-7 shadow-2xl ${
+                isDark
+                  ? 'border-slate-700 bg-slate-900 text-slate-100'
+                  : 'border-slate-200 bg-white text-slate-900'
+              }`}
+            >
+              <div className="mb-3 flex items-center justify-between">
+                <div>
+                  <h2 className="text-base font-bold">แก้ไขรายการ</h2>
+                  <p className="text-xs text-slate-400">
+                    ปรับยอดเงิน หมวดหมู่ วันที่ หมายเหตุ หรือแนบ/เปลี่ยนสลิป
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-medium ${
+                    isDark ? 'text-slate-400 hover:bg-slate-800' : 'text-slate-500 hover:bg-slate-100'
+                  }`}
+                >
+                  ปิด
+                </button>
+              </div>
+
+              <form onSubmit={handleSubmit} className="space-y-3.5">
+                <div
+                  className={`grid grid-cols-2 gap-2 rounded-xl p-1 text-xs font-semibold ${
+                    isDark ? 'bg-slate-800' : 'bg-slate-100'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setType('expense')}
+                    className={`rounded-lg py-2 transition ${
+                      type === 'expense'
+                        ? isDark
+                          ? 'bg-slate-900 text-rose-400 shadow-sm'
+                          : 'bg-white text-rose-600 shadow-sm'
+                        : 'text-slate-500'
+                    }`}
+                  >
+                    รายจ่าย
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setType('income')}
+                    className={`rounded-lg py-2 transition ${
+                      type === 'income'
+                        ? isDark
+                          ? 'bg-slate-900 text-emerald-400 shadow-sm'
+                          : 'bg-white text-emerald-700 shadow-sm'
+                        : 'text-slate-500'
+                    }`}
+                  >
+                    รายรับ
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold">จำนวนเงิน (บาท)</label>
+                    <input
+                      type="number"
+                      min={1}
+                      step="any"
+                      required
+                      value={amountInput}
+                      onChange={(e) => setAmountInput(e.target.value)}
+                      className={`w-full rounded-xl border px-3 py-2 text-sm font-bold tabular-nums focus:outline-none ${inputStyle}`}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold">วันที่ทำรายการ</label>
+                    <input
+                      type="date"
+                      required
+                      value={date}
+                      onChange={(e) => setDate(e.target.value)}
+                      className={`w-full rounded-xl border px-3 py-2 text-sm focus:outline-none ${inputStyle}`}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold">หมวดหมู่</label>
+                  <select
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value)}
+                    className={`w-full rounded-xl border px-3 py-2 text-sm focus:outline-none ${inputStyle}`}
+                  >
+                    {categoryList.map((cat) => (
+                      <option key={cat.name} value={cat.name}>
+                        {cat.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold">หมายเหตุ</label>
+                  <input
+                    type="text"
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                    placeholder="ระบุรายละเอียดเพิ่มเติม (ไม่บังคับ)"
+                    className={`w-full rounded-xl border px-3 py-2 text-sm focus:outline-none ${inputStyle}`}
+                  />
+                </div>
+
+                {/* Slip Attachment Controls in Edit Modal */}
+                <div
+                  className={`rounded-2xl border p-3 ${
+                    isDark
+                      ? 'border-slate-700 bg-slate-800/70'
+                      : 'border-slate-200 bg-slate-50'
+                  }`}
+                >
+                  <input
+                    ref={editSlipInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handleReplaceSlip}
+                    className="hidden"
+                  />
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold">
+                      สลิปแนบ ({slipData?.thumbnailDataUrl ? 'มีสลิป' : 'ยังไม่มี'})
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {slipData?.thumbnailDataUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setSlipData(null)}
+                          className="rounded-lg px-2 py-1 text-[11px] font-medium text-rose-500 hover:bg-rose-500/10"
+                        >
+                          ลบสลิป
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={isScanningSlip}
+                        onClick={() => editSlipInputRef.current?.click()}
+                        className={`rounded-lg px-2.5 py-1 text-xs font-semibold text-white ${theme.ctaBg}`}
+                      >
+                        {isScanningSlip
+                          ? 'กำลังอ่าน...'
+                          : slipData?.thumbnailDataUrl
+                          ? 'เปลี่ยนสลิป'
+                          : 'แนบสลิป'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {slipData?.thumbnailDataUrl && (
+                    <div className="mt-2 flex items-center gap-2.5">
+                      <img
+                        src={slipData.thumbnailDataUrl}
+                        alt="รูปสลิปของรายการ"
+                        className="h-14 w-14 rounded-xl object-cover"
+                      />
+                      <span className="truncate text-xs text-slate-400">
+                        {slipData.fileName || 'สลิปแนบ'}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={numericAmount <= 0 || isScanningSlip}
+                  className={`w-full rounded-2xl py-3 text-sm font-bold text-white shadow-sm transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-40 ${theme.ctaBg}`}
+                >
+                  บันทึกการแก้ไข
+                </button>
+              </form>
+            </div>
+          </div>
+        );
+      }
+
+      // =========================================================================
+      // 10. Full Transaction History Section
+      // =========================================================================
+      function TransactionHistorySection({
+        selectedMonth,
+        monthTransactions,
+        allTransactions,
+        onEditTransaction,
+        onDeleteTransaction,
+        onViewSlip,
+        theme,
+        isDark,
+      }) {
+        const [scope, setScope] = useState('month');
+        const [typeFilter, setTypeFilter] = useState('all');
+        const [categoryFilter, setCategoryFilter] = useState('all');
+        const [searchQuery, setSearchQuery] = useState('');
+
+        const baseList = scope === 'month' ? monthTransactions : allTransactions;
+
+        const availableCategories = useMemo(() => {
+          const set = new Set();
+          for (const tx of baseList) {
+            if (tx.category) set.add(tx.category);
+          }
+          return Array.from(set);
+        }, [baseList]);
+
+        const effectiveCategory =
+          categoryFilter === 'all' || availableCategories.includes(categoryFilter)
+            ? categoryFilter
+            : 'all';
+
+        const filteredTransactions = useMemo(() => {
+          const normalizedQuery = searchQuery.trim().toLowerCase();
+
+          return [...baseList]
+            .filter((tx) => {
+              if (typeFilter !== 'all' && tx.type !== typeFilter) return false;
+              if (effectiveCategory !== 'all' && tx.category !== effectiveCategory) return false;
+              if (!normalizedQuery) return true;
+
+              const haystack = `${tx.note ?? ''} ${tx.category} ${tx.date} ${tx.amount} ${
+                tx.slip?.ocrText ?? ''
+              }`.toLowerCase();
+              return haystack.includes(normalizedQuery);
+            })
+            .sort((a, b) => b.date.localeCompare(a.date));
+        }, [baseList, typeFilter, effectiveCategory, searchQuery]);
+
+        const filteredExpenseTotal = filteredTransactions
+          .filter((tx) => tx.type === 'expense')
+          .reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
+
+        const filteredIncomeTotal = filteredTransactions
+          .filter((tx) => tx.type === 'income')
+          .reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
+
+        const handleResetFilters = () => {
+          setTypeFilter('all');
+          setCategoryFilter('all');
+          setSearchQuery('');
+        };
+
+        const hasActiveFilter =
+          typeFilter !== 'all' || effectiveCategory !== 'all' || searchQuery.trim() !== '';
+
+        const cardStyle = isDark
+          ? 'border-slate-800 bg-slate-900 text-slate-100'
+          : 'border-slate-200 bg-white text-slate-900';
+
+        return (
+          <section className={`rounded-2xl border p-4 ${cardStyle}`}>
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold">ประวัติรายการทั้งหมด</h2>
+                <p className="text-[11px] text-slate-400">
+                  {scope === 'month'
+                    ? `เฉพาะเดือน ${formatThaiMonth(selectedMonth)}`
+                    : 'ทุกเดือนที่มีบันทึกในระบบ'}
+                </p>
+              </div>
+
+              <div
+                className={`inline-flex rounded-xl p-0.5 text-xs ${
+                  isDark ? 'bg-slate-800' : 'bg-slate-100'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => setScope('month')}
+                  className={`rounded-lg px-2.5 py-1 font-medium transition ${
+                    scope === 'month'
+                      ? isDark
+                        ? 'bg-slate-950 text-white shadow-2xs'
+                        : 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-400'
+                  }`}
+                >
+                  เดือนนี้
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setScope('all')}
+                  className={`rounded-lg px-2.5 py-1 font-medium transition ${
+                    scope === 'all'
+                      ? isDark
+                        ? 'bg-slate-950 text-white shadow-2xs'
+                        : 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-400'
+                  }`}
+                >
+                  ทุกเดือน
+                </button>
+              </div>
+            </div>
+
+            {/* Search Input */}
+            <div className="relative mt-3">
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="ค้นหาหมายเหตุ หมวดหมู่ วันที่ หรือยอดเงิน..."
+                aria-label="ค้นหารายการ"
+                className={`w-full rounded-xl border px-3 py-2 text-sm focus:outline-none ${theme.focusBorder} ${
+                  isDark
+                    ? 'border-slate-700 bg-slate-800 text-slate-100 placeholder:text-slate-500'
+                    : 'border-slate-200 bg-slate-50 text-slate-800 placeholder:text-slate-400 focus:bg-white'
+                }`}
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md px-1.5 py-0.5 text-xs text-slate-400 hover:text-slate-700"
+                >
+                  ล้าง
+                </button>
+              )}
+            </div>
+
+            {/* Type & Category Filters */}
+            <div className="mt-2.5 flex flex-wrap items-center gap-2">
+              <div
+                className={`inline-flex rounded-xl border p-0.5 text-xs ${
+                  isDark ? 'border-slate-700' : 'border-slate-200'
+                }`}
+              >
+                {[
+                  { key: 'all', label: 'ทั้งหมด' },
+                  { key: 'expense', label: 'รายจ่าย' },
+                  { key: 'income', label: 'รายรับ' },
+                ].map((tab) => (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => setTypeFilter(tab.key)}
+                    className={`rounded-lg px-2.5 py-1 font-medium transition ${
+                      typeFilter === tab.key
+                        ? isDark
+                          ? 'bg-slate-100 text-slate-900'
+                          : 'bg-slate-900 text-white'
+                        : 'text-slate-500'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              <select
+                value={effectiveCategory}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                aria-label="กรองตามหมวดหมู่"
+                className={`min-w-[130px] flex-1 rounded-xl border px-2.5 py-1.5 text-xs font-medium focus:outline-none ${theme.focusBorder} ${
+                  isDark
+                    ? 'border-slate-700 bg-slate-800 text-slate-200'
+                    : 'border-slate-200 bg-white text-slate-700'
+                }`}
+              >
+                <option value="all">ทุกหมวดหมู่</option>
+                {availableCategories.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Filtered Totals Bar */}
+            <div
+              className={`mt-3 flex items-center justify-between rounded-xl border px-3 py-2 text-xs tabular-nums ${
+                isDark
+                  ? 'border-slate-800 bg-slate-800/70'
+                  : 'border-slate-100 bg-slate-50'
+              }`}
+            >
+              <span className="text-slate-400">พบ {filteredTransactions.length} รายการ</span>
+              <div className="flex items-center gap-3 font-semibold">
+                <span className="text-emerald-500">+฿{formatBaht(filteredIncomeTotal)}</span>
+                <span className="text-rose-500">-฿{formatBaht(filteredExpenseTotal)}</span>
+              </div>
+            </div>
+
+            {/* Filtered Results */}
+            {filteredTransactions.length === 0 ? (
+              <div className="py-6 text-center">
+                <p className="text-sm text-slate-400">ไม่พบรายการที่ตรงกับเงื่อนไข</p>
+                {hasActiveFilter && (
+                  <button
+                    type="button"
+                    onClick={handleResetFilters}
+                    className="mt-2 rounded-lg border border-slate-300 px-3 py-1 text-xs font-medium"
+                  >
+                    รีเซ็ตตัวกรอง
+                  </button>
+                )}
+              </div>
+            ) : (
+              <ul
+                className={`mt-2 divide-y ${
+                  isDark ? 'divide-slate-800' : 'divide-slate-100'
+                }`}
+              >
+                {filteredTransactions.map((tx) => {
+                  const isExpense = tx.type === 'expense';
+                  const hasSlip = Boolean(tx.slip?.thumbnailDataUrl);
+
+                  return (
+                    <li key={tx.id} className="flex items-center justify-between gap-2 py-2.5">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate text-sm font-medium">
+                            {tx.note || tx.category}
+                          </span>
+                          {hasSlip && (
+                            <button
+                              type="button"
+                              onClick={() => onViewSlip(tx)}
+                              className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${theme.accentSoftBg}`}
+                            >
+                              มีสลิป
+                            </button>
+                          )}
+                        </div>
+                        <div className="text-xs text-slate-400">
+                          {tx.category} · {tx.date}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1">
+                        <span
+                          className={`text-sm font-semibold tabular-nums ${
+                            isExpense ? 'text-rose-500' : 'text-emerald-500'
+                          }`}
+                        >
+                          {isExpense ? '-' : '+'}฿{formatBaht(tx.amount)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => onEditTransaction(tx)}
+                          className="rounded-md px-1.5 py-1 text-xs font-medium text-slate-400 hover:bg-slate-500/10 hover:text-slate-200"
+                          aria-label={`แก้ไขรายการ ${tx.note || tx.category}`}
+                        >
+                          แก้ไข
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteTransaction(tx.id)}
+                          className="rounded-md px-1.5 py-1 text-xs text-slate-400 hover:bg-rose-500/10 hover:text-rose-500"
+                          aria-label={`ลบรายการ ${tx.note || tx.category}`}
+                        >
+                          ลบ
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        );
+      }
+
+      // =========================================================================
+      // 11. Home Page
+      // =========================================================================
+      function HomePage({
+        selectedMonth,
+        onChangeMonth,
+        summary,
+        allTransactions,
+        onEditTransaction,
+        onDeleteTransaction,
+        onOpenQuickAdd,
+        onOpenSlipUpload,
+        onOpenEditBudget,
+        onViewSlip,
+        theme,
+        isDark,
+      }) {
+        const recentTransactions = summary.monthTransactions.slice(0, 5);
+        const totalPlannedIncome = summary.budget.baseSalary + summary.budget.extraIncome;
+
+        const cardStyle = isDark
+          ? 'border-slate-800 bg-slate-900 text-slate-100'
+          : 'border-slate-200 bg-white text-slate-900';
+        const subTileStyle = isDark ? 'bg-slate-800/80' : 'bg-slate-50';
+
+        return (
+          <div className="space-y-4 px-4 pb-24 pt-4">
+            {/* Top Bar + Month Switcher */}
+            <header className="flex items-center justify-between gap-2">
+              <div>
+                <h1 className="text-lg font-bold">รายรับ-รายจ่ายรายเดือน</h1>
+                <p className="text-xs text-slate-400">ภาพรวมงบประมาณและเงินคงเหลือ</p>
+              </div>
+
+              <div
+                className={`flex items-center gap-1 rounded-xl border px-1.5 py-1 shadow-2xs ${cardStyle}`}
+              >
+                <button
+                  type="button"
+                  onClick={() => onChangeMonth(shiftMonthKey(selectedMonth, -1))}
+                  className="rounded-lg px-2 py-1 text-xs font-bold text-slate-400 hover:bg-slate-500/10"
+                  aria-label="เดือนก่อนหน้า"
+                >
+                  &lt;
+                </button>
+                <span className="min-w-[104px] text-center text-xs font-bold">
+                  {formatThaiMonth(selectedMonth)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onChangeMonth(shiftMonthKey(selectedMonth, 1))}
+                  className="rounded-lg px-2 py-1 text-xs font-bold text-slate-400 hover:bg-slate-500/10"
+                  aria-label="เดือนถัดไป"
+                >
+                  &gt;
+                </button>
+              </div>
+            </header>
+
+            {/* Net Balance Hero Card */}
+            <section className="rounded-3xl bg-slate-900 p-5 text-white shadow-sm ring-1 ring-white/10">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-slate-300">
+                  เงินคงเหลือสุทธิ ({formatThaiMonth(selectedMonth)})
+                </span>
+                <button
+                  type="button"
+                  onClick={onOpenEditBudget}
+                  className="rounded-xl bg-white/10 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-white/20"
+                >
+                  ตั้งงบเดือนนี้
+                </button>
+              </div>
+
+              <div
+                className={`mt-2 text-3xl font-bold tracking-tight tabular-nums ${
+                  summary.netRemaining >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                }`}
+              >
+                {summary.netRemaining < 0 ? '-' : ''}฿{formatBaht(Math.abs(summary.netRemaining))}
+              </div>
+
+              <p className="mt-1 text-xs text-slate-400 tabular-nums">
+                เฉลี่ยใช้ได้วันละ{' '}
+                <strong className="text-slate-200">฿{formatBaht(summary.dailyBudgetAverage)}</strong>{' '}
+                (เหลืออีก {summary.remainingDays} วัน)
+              </p>
+
+              <div className="mt-4 grid grid-cols-3 gap-2 border-t border-white/10 pt-3 text-xs tabular-nums">
+                <div>
+                  <div className="text-[11px] text-slate-400">รายรับรวม</div>
+                  <div className="mt-0.5 font-semibold text-emerald-300">
+                    ฿{formatBaht(summary.totalIncome)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-slate-400">รายจ่ายรวม</div>
+                  <div className="mt-0.5 font-semibold text-rose-300">
+                    ฿{formatBaht(summary.totalExpenses)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-slate-400">เป้าออม</div>
+                  <div className="mt-0.5 font-semibold text-sky-300">
+                    ฿{formatBaht(summary.budget.monthlySavingsTarget)}
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* Primary Actions: Quick Entry & Slip Upload */}
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={onOpenQuickAdd}
+                className={`flex items-center justify-center gap-1.5 rounded-2xl py-3.5 text-sm font-bold text-white shadow-sm transition active:scale-[0.99] ${theme.ctaBg}`}
+              >
+                <span className="text-lg leading-none">+</span>
+                <span>จดรายรับ/รายจ่ายไว</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onOpenSlipUpload}
+                className={`flex items-center justify-center gap-1.5 rounded-2xl border py-3.5 text-sm font-bold shadow-sm transition active:scale-[0.99] ${
+                  isDark
+                    ? 'border-slate-700 bg-slate-800 text-slate-100 hover:bg-slate-700'
+                    : 'border-slate-300 bg-white text-slate-900 hover:bg-slate-50'
+                }`}
+              >
+                <span>อัพโหลดสลิป</span>
+              </button>
+            </div>
+
+            {/* Budget Breakdown Details */}
+            <section className={`rounded-2xl border p-4 ${cardStyle}`}>
+              <div className="mb-2.5 flex items-center justify-between">
+                <h2 className="text-sm font-bold">รายละเอียดงบประมาณ</h2>
+                <span className="text-xs text-slate-400 tabular-nums">
+                  ฐานรายรับ ฿{formatBaht(totalPlannedIncome)}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5 text-xs tabular-nums">
+                <div className={`rounded-xl p-2.5 ${subTileStyle}`}>
+                  <div className="text-slate-400">เงินเดือนประจำ</div>
+                  <div className="mt-0.5 text-sm font-bold">
+                    ฿{formatBaht(summary.budget.baseSalary)}
+                  </div>
+                </div>
+                <div className={`rounded-xl p-2.5 ${subTileStyle}`}>
+                  <div className="text-slate-400">รายรับเสริมตั้งต้น</div>
+                  <div className="mt-0.5 text-sm font-bold">
+                    ฿{formatBaht(summary.budget.extraIncome)}
+                  </div>
+                </div>
+                <div className={`rounded-xl p-2.5 ${subTileStyle}`}>
+                  <div className="text-slate-400">รายรับที่บันทึกเพิ่ม</div>
+                  <div className="mt-0.5 text-sm font-bold text-emerald-500">
+                    +฿{formatBaht(summary.loggedIncome)}
+                  </div>
+                </div>
+                <div className={`rounded-xl p-2.5 ${subTileStyle}`}>
+                  <div className="text-slate-400">เป้าออมเดือนนี้</div>
+                  <div className="mt-0.5 text-sm font-bold text-sky-500">
+                    ฿{formatBaht(summary.budget.monthlySavingsTarget)}
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* Recent Transactions in Selected Month */}
+            <section className={`rounded-2xl border p-4 ${cardStyle}`}>
+              <div className="mb-2 flex items-center justify-between">
+                <h2 className="text-sm font-bold">
+                  รายการล่าสุด ({formatThaiMonth(selectedMonth)})
+                </h2>
+                <span className="text-xs text-slate-400 tabular-nums">
+                  {summary.monthTransactions.length} รายการ
+                </span>
+              </div>
+
+              {recentTransactions.length === 0 ? (
+                <p className="py-4 text-center text-xs text-slate-400">
+                  ยังไม่มีรายการในเดือนนี้ กดปุ่ม &quot;+ จดรายรับ/รายจ่ายไว&quot; หรือ &quot;อัพโหลดสลิป&quot; เพื่อเริ่มบันทึก
+                </p>
+              ) : (
+                <ul
+                  className={`divide-y ${
+                    isDark ? 'divide-slate-800' : 'divide-slate-100'
+                  }`}
+                >
+                  {recentTransactions.map((tx) => {
+                    const isExpense = tx.type === 'expense';
+                    const hasSlip = Boolean(tx.slip?.thumbnailDataUrl);
+
+                    return (
+                      <li key={tx.id} className="flex items-center justify-between gap-2 py-2.5">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate text-sm font-medium">
+                              {tx.note || tx.category}
+                            </span>
+                            {hasSlip && (
+                              <button
+                                type="button"
+                                onClick={() => onViewSlip(tx)}
+                                className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${theme.accentSoftBg}`}
+                              >
+                                มีสลิป
+                              </button>
+                            )}
+                          </div>
+                          <div className="text-xs text-slate-400">
+                            {tx.category} · {tx.date}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1">
+                          <span
+                            className={`text-sm font-semibold tabular-nums ${
+                              isExpense ? 'text-rose-500' : 'text-emerald-500'
+                            }`}
+                          >
+                            {isExpense ? '-' : '+'}฿{formatBaht(tx.amount)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => onEditTransaction(tx)}
+                            className="rounded-md px-1.5 py-1 text-xs font-medium text-slate-400 hover:bg-slate-500/10"
+                            aria-label={`แก้ไขรายการ ${tx.note || tx.category}`}
+                          >
+                            แก้ไข
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onDeleteTransaction(tx.id)}
+                            className="rounded-md px-1.5 py-1 text-xs text-slate-400 hover:bg-rose-500/10 hover:text-rose-500"
+                            aria-label={`ลบรายการ ${tx.note || tx.category}`}
+                          >
+                            ลบ
+                          </button>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+
+            {/* Full Searchable & Filterable Transaction History */}
+            <TransactionHistorySection
+              selectedMonth={selectedMonth}
+              monthTransactions={summary.monthTransactions}
+              allTransactions={allTransactions}
+              onEditTransaction={onEditTransaction}
+              onDeleteTransaction={onDeleteTransaction}
+              onViewSlip={onViewSlip}
+              theme={theme}
+              isDark={isDark}
+            />
+          </div>
+        );
+      }
+
+      // =========================================================================
+      // 12. Savings Goals Page
+      // =========================================================================
+      function SavingsPage({
+        goals,
+        onCreateGoal,
+        onUpdateGoal,
+        onAdjustGoalAmount,
+        onDeleteGoal,
+        theme,
+        isDark,
+      }) {
+        const [title, setTitle] = useState('');
+        const [targetAmount, setTargetAmount] = useState('');
+        const [initialAmount, setInitialAmount] = useState('');
+        const [deadline, setDeadline] = useState('');
+
+        const [activeAction, setActiveAction] = useState(null);
+        const [actionAmount, setActionAmount] = useState('');
+        const [actionNote, setActionNote] = useState('');
+
+        const [editingGoalId, setEditingGoalId] = useState(null);
+        const [editTitle, setEditTitle] = useState('');
+        const [editTargetAmount, setEditTargetAmount] = useState('');
+        const [editDeadline, setEditDeadline] = useState('');
+
+        const [expandedHistoryGoalId, setExpandedHistoryGoalId] = useState(null);
+
+        const totalSaved = goals.reduce((sum, g) => sum + (Number(g.currentAmount) || 0), 0);
+        const totalTarget = goals.reduce((sum, g) => sum + (Number(g.targetAmount) || 0), 0);
+
+        const handleCreateSubmit = (e) => {
+          e.preventDefault();
+          const parsedTarget = Number(targetAmount);
+          const parsedInitial = Math.max(0, Number(initialAmount) || 0);
+          if (!title.trim() || !parsedTarget || parsedTarget <= 0) return;
+
+          onCreateGoal({
+            title: title.trim(),
+            targetAmount: parsedTarget,
+            initialAmount: parsedInitial,
+            deadline: deadline || undefined,
+          });
+          setTitle('');
+          setTargetAmount('');
+          setInitialAmount('');
+          setDeadline('');
+        };
+
+        const openActionForm = (goalId, mode) => {
+          setEditingGoalId(null);
+          if (activeAction?.goalId === goalId && activeAction?.mode === mode) {
+            setActiveAction(null);
+            return;
+          }
+          setActiveAction({ goalId, mode });
+          setActionAmount('');
+          setActionNote('');
+        };
+
+        const handleConfirmAmountAction = (e, goalId) => {
+          e.preventDefault();
+          const amount = Number(actionAmount);
+          if (!amount || amount <= 0) return;
+
+          const delta = activeAction?.mode === 'withdraw' ? -amount : amount;
+          onAdjustGoalAmount(goalId, delta, actionNote.trim() || undefined);
+          setActionAmount('');
+          setActionNote('');
+          setActiveAction(null);
+        };
+
+        const openEditGoal = (goal) => {
+          setActiveAction(null);
+          setEditingGoalId(goal.id);
+          setEditTitle(goal.title);
+          setEditTargetAmount(String(goal.targetAmount));
+          setEditDeadline(goal.deadline ?? '');
+        };
+
+        const handleSaveEditGoal = (e, goal) => {
+          e.preventDefault();
+          const parsedTarget = Number(editTargetAmount);
+          if (!editTitle.trim() || !parsedTarget || parsedTarget <= 0) return;
+
+          onUpdateGoal({
+            ...goal,
+            title: editTitle.trim(),
+            targetAmount: parsedTarget,
+            deadline: editDeadline || undefined,
+          });
+          setEditingGoalId(null);
+        };
+
+        const cardStyle = isDark
+          ? 'border-slate-800 bg-slate-900 text-slate-100'
+          : 'border-slate-200 bg-white text-slate-900';
+        const inputStyle = `${theme.focusBorder} ${
+          isDark
+            ? 'border-slate-700 bg-slate-800 text-slate-100 placeholder:text-slate-500'
+            : 'border-slate-200 bg-white text-slate-900 placeholder:text-slate-400'
+        }`;
+        const subBoxStyle = isDark
+          ? 'border-slate-700 bg-slate-800/80'
+          : 'border-slate-200 bg-slate-50';
+
+        return (
+          <div className="space-y-4 px-4 pb-24 pt-4">
+            <header>
+              <h1 className="text-lg font-bold">กระปุกเงินเก็บ</h1>
+              <p className="text-xs text-slate-400">
+                แยกเป้าหมายการออม ติดตามความคืบหน้า และดูประวัติฝาก-ถอน
+              </p>
+            </header>
+
+            {/* Total Savings Summary */}
+            <section className={`rounded-2xl border p-4 ${cardStyle}`}>
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-slate-400">ยอดเงินเก็บสะสมทั้งหมด</span>
+                <span className="text-xs text-slate-400 tabular-nums">{goals.length} กระปุก</span>
+              </div>
+              <div className={`mt-1 text-2xl font-bold tabular-nums ${theme.accentText}`}>
+                ฿{formatBaht(totalSaved)}
+              </div>
+              <div className="mt-0.5 text-xs text-slate-400 tabular-nums">
+                จากเป้าหมายรวม ฿{formatBaht(totalTarget)}
+              </div>
+            </section>
+
+            {/* Create Goal Form */}
+            <section className={`rounded-2xl border p-4 ${cardStyle}`}>
+              <h2 className="mb-3 text-sm font-bold">สร้างกระปุกเป้าหมายใหม่</h2>
+              <form onSubmit={handleCreateSubmit} className="space-y-2.5">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold">ชื่อเป้าหมาย</label>
+                  <input
+                    type="text"
+                    required
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder="เช่น ซื้อโน้ตบุ๊ก, เงินสำรอง 6 เดือน"
+                    className={`w-full rounded-xl border px-3 py-2 text-sm focus:outline-none ${inputStyle}`}
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold">เป้ายอดเงิน (บาท)</label>
+                    <input
+                      type="number"
+                      min={1}
+                      step="any"
+                      required
+                      value={targetAmount}
+                      onChange={(e) => setTargetAmount(e.target.value)}
+                      placeholder="10000"
+                      className={`w-full rounded-xl border px-3 py-2 text-sm tabular-nums focus:outline-none ${inputStyle}`}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold">ยอดเริ่มต้น (บาท)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="any"
+                      value={initialAmount}
+                      onChange={(e) => setInitialAmount(e.target.value)}
+                      placeholder="0"
+                      className={`w-full rounded-xl border px-3 py-2 text-sm tabular-nums focus:outline-none ${inputStyle}`}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold">
+                    วันที่เป้าหมาย (ไม่บังคับ)
+                  </label>
+                  <input
+                    type="date"
+                    value={deadline}
+                    onChange={(e) => setDeadline(e.target.value)}
+                    className={`w-full rounded-xl border px-3 py-2 text-sm focus:outline-none ${inputStyle}`}
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  className={`w-full rounded-2xl py-2.5 text-sm font-bold text-white shadow-sm transition active:scale-[0.99] ${theme.ctaBg}`}
+                >
+                  + เพิ่มกระปุกเงินเก็บ
+                </button>
+              </form>
+            </section>
+
+            {/* Goals List */}
+            <section className="space-y-3">
+              {goals.length === 0 ? (
+                <div
+                  className={`rounded-2xl border border-dashed p-6 text-center text-xs text-slate-400 ${cardStyle}`}
+                >
+                  ยังไม่มีกระปุกเงินเก็บ เริ่มสร้างเป้าหมายแรกด้านบนได้เลย
+                </div>
+              ) : (
+                goals.map((goal) => {
+                  const pct =
+                    goal.targetAmount > 0
+                      ? Math.min(100, Math.round((goal.currentAmount / goal.targetAmount) * 100))
+                      : 0;
+                  const remaining = Math.max(0, goal.targetAmount - goal.currentAmount);
+                  const isActionOpen = activeAction?.goalId === goal.id;
+                  const historyList = Array.isArray(goal.history) ? goal.history : [];
+
+                  return (
+                    <div key={goal.id} className={`rounded-2xl border p-4 ${cardStyle}`}>
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <h3 className="text-sm font-bold">{goal.title}</h3>
+                          {goal.deadline && (
+                            <p className="text-[11px] text-slate-400">เป้าหมาย {goal.deadline}</p>
+                          )}
+                        </div>
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-xs font-bold tabular-nums ${theme.accentSoftBg}`}
+                        >
+                          {pct}%
+                        </span>
+                      </div>
+
+                      <div className="mt-2.5 flex items-baseline justify-between text-xs tabular-nums">
+                        <span className="text-sm font-bold">
+                          ฿{formatBaht(goal.currentAmount)}
+                        </span>
+                        <span className="text-slate-400">
+                          เป้า ฿{formatBaht(goal.targetAmount)}
+                        </span>
+                      </div>
+
+                      <div
+                        className={`mt-1.5 h-2.5 w-full overflow-hidden rounded-full ${
+                          isDark ? 'bg-slate-800' : 'bg-slate-100'
+                        }`}
+                      >
+                        <div
+                          className={`h-full rounded-full transition-all duration-300 ${theme.barBg}`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+
+                      <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-400 tabular-nums">
+                        <span>
+                          {remaining > 0
+                            ? `อีก ฿${formatBaht(remaining)} จะถึงเป้า`
+                            : 'บรรลุเป้าหมายแล้ว'}
+                        </span>
+                        <div className="flex items-center gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => openEditGoal(goal)}
+                            className="font-medium hover:underline"
+                          >
+                            แก้ไข
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onDeleteGoal(goal.id)}
+                            className="hover:text-rose-500"
+                          >
+                            ลบเป้า
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Deposit / Withdraw Buttons */}
+                      <div className="mt-3 grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => openActionForm(goal.id, 'deposit')}
+                          className={`rounded-xl py-2 text-xs font-bold ${theme.accentSoftBg}`}
+                        >
+                          + ฝากเงินเข้า
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openActionForm(goal.id, 'withdraw')}
+                          className={`rounded-xl py-2 text-xs font-bold ${
+                            isDark
+                              ? 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                              : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                          }`}
+                        >
+                          - ถอนเงินออก
+                        </button>
+                      </div>
+
+                      {/* Deposit / Withdraw Form */}
+                      {isActionOpen && (
+                        <form
+                          onSubmit={(e) => handleConfirmAmountAction(e, goal.id)}
+                          className={`mt-2.5 space-y-2 rounded-xl border p-3 ${subBoxStyle}`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-semibold">
+                              {activeAction.mode === 'deposit'
+                                ? 'ระบุยอดที่ต้องการฝาก (บาท)'
+                                : 'ระบุยอดที่ต้องการถอน (บาท)'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setActiveAction(null)}
+                              className="text-xs text-slate-400"
+                            >
+                              ยกเลิก
+                            </button>
+                          </div>
+
+                          <input
+                            type="number"
+                            min={1}
+                            step="any"
+                            required
+                            value={actionAmount}
+                            onChange={(e) => setActionAmount(e.target.value)}
+                            placeholder="0"
+                            className={`w-full rounded-lg border px-2.5 py-1.5 text-sm font-bold tabular-nums focus:outline-none ${inputStyle}`}
+                          />
+
+                          <div>
+                            <label className="mb-1 block text-[11px] font-medium text-slate-400">
+                              หมายเหตุ (ไม่บังคับ)
+                            </label>
+                            <input
+                              type="text"
+                              value={actionNote}
+                              onChange={(e) => setActionNote(e.target.value)}
+                              placeholder={
+                                activeAction.mode === 'deposit'
+                                  ? 'เช่น เหลือจากค่ากินสัปดาห์นี้'
+                                  : 'เช่น ถอนไปจ่ายค่าอุปกรณ์'
+                              }
+                              className={`w-full rounded-lg border px-2.5 py-1.5 text-xs focus:outline-none ${inputStyle}`}
+                            />
+                          </div>
+
+                          <button
+                            type="submit"
+                            className={`w-full rounded-lg py-2 text-xs font-bold text-white ${
+                              activeAction.mode === 'deposit' ? theme.ctaBg : 'bg-slate-800'
+                            }`}
+                          >
+                            ยืนยัน{activeAction.mode === 'deposit' ? 'ฝากเงิน' : 'ถอนเงิน'}
+                          </button>
+                        </form>
+                      )}
+
+                      {/* Edit Goal Form */}
+                      {editingGoalId === goal.id && (
+                        <form
+                          onSubmit={(e) => handleSaveEditGoal(e, goal)}
+                          className={`mt-3 space-y-2.5 rounded-xl border p-3 ${subBoxStyle}`}
+                        >
+                          <div className="flex items-center justify-between text-xs font-bold">
+                            <span>แก้ไขเป้าหมายเงินเก็บ</span>
+                            <button
+                              type="button"
+                              onClick={() => setEditingGoalId(null)}
+                              className="font-normal text-slate-400"
+                            >
+                              ยกเลิก
+                            </button>
+                          </div>
+
+                          <div>
+                            <label className="mb-1 block text-[11px] font-medium text-slate-400">
+                              ชื่อเป้าหมาย
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              value={editTitle}
+                              onChange={(e) => setEditTitle(e.target.value)}
+                              className={`w-full rounded-lg border px-2.5 py-1.5 text-xs focus:outline-none ${inputStyle}`}
+                            />
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="mb-1 block text-[11px] font-medium text-slate-400">
+                                เป้ายอดเงิน (บาท)
+                              </label>
+                              <input
+                                type="number"
+                                min={1}
+                                step="any"
+                                required
+                                value={editTargetAmount}
+                                onChange={(e) => setEditTargetAmount(e.target.value)}
+                                className={`w-full rounded-lg border px-2.5 py-1.5 text-xs tabular-nums focus:outline-none ${inputStyle}`}
+                              />
+                            </div>
+
+                            <div>
+                              <label className="mb-1 block text-[11px] font-medium text-slate-400">
+                                วันที่เป้าหมาย
+                              </label>
+                              <input
+                                type="date"
+                                value={editDeadline}
+                                onChange={(e) => setEditDeadline(e.target.value)}
+                                className={`w-full rounded-lg border px-2.5 py-1.5 text-xs focus:outline-none ${inputStyle}`}
+                              />
+                            </div>
+                          </div>
+
+                          <button
+                            type="submit"
+                            className={`w-full rounded-lg py-2 text-xs font-bold text-white transition active:scale-[0.99] ${theme.ctaBg}`}
+                          >
+                            บันทึกการแก้ไขเป้า
+                          </button>
+                        </form>
+                      )}
+
+                      {/* Per-Goal Deposit / Withdraw Ledger */}
+                      <div
+                        className={`mt-2.5 border-t pt-2 ${
+                          isDark ? 'border-slate-800' : 'border-slate-100'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedHistoryGoalId((prev) =>
+                              prev === goal.id ? null : goal.id
+                            )
+                          }
+                          className="flex w-full items-center justify-between text-xs font-medium text-slate-400 hover:underline"
+                        >
+                          <span>ประวัติการฝาก-ถอน ({historyList.length} รายการ)</span>
+                          <span className="text-[11px]">
+                            {expandedHistoryGoalId === goal.id ? 'ซ่อน' : 'ดูประวัติ'}
+                          </span>
+                        </button>
+
+                        {expandedHistoryGoalId === goal.id && (
+                          <div
+                            className={`mt-2 space-y-1.5 rounded-xl p-2.5 ${
+                              isDark ? 'bg-slate-800/70' : 'bg-slate-50'
+                            }`}
+                          >
+                            {historyList.length === 0 ? (
+                              <p className="text-center text-[11px] text-slate-400">
+                                ยังไม่มีประวัติการฝากหรือถอนเงินของกระปุกนี้
+                              </p>
+                            ) : (
+                              <ul
+                                className={`divide-y ${
+                                  isDark ? 'divide-slate-700' : 'divide-slate-200/70'
+                                }`}
+                              >
+                                {[...historyList]
+                                  .sort((a, b) => b.date.localeCompare(a.date))
+                                  .map((entry) => {
+                                    const isDeposit = entry.action === 'deposit';
+                                    return (
+                                      <li
+                                        key={entry.id}
+                                        className="flex items-center justify-between gap-2 py-1.5 text-xs first:pt-0 last:pb-0"
+                                      >
+                                        <div className="min-w-0 flex-1">
+                                          <div className="truncate font-medium">
+                                            {isDeposit ? 'ฝากเงินเข้ากระปุก' : 'ถอนเงินออกจากกระปุก'}
+                                            {entry.note ? ` · ${entry.note}` : ''}
+                                          </div>
+                                          <div className="text-[11px] text-slate-400">
+                                            {entry.date}
+                                          </div>
+                                        </div>
+                                        <span
+                                          className={`font-semibold tabular-nums ${
+                                            isDeposit ? 'text-emerald-500' : 'text-rose-500'
+                                          }`}
+                                        >
+                                          {isDeposit ? '+' : '-'}฿{formatBaht(entry.amount)}
+                                        </span>
+                                      </li>
+                                    );
+                                  })}
+                              </ul>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </section>
+          </div>
+        );
+      }
+
+      // =========================================================================
+      // 13. Theme Switcher Card Component
+      // =========================================================================
+      function ThemeSwitcherCard({ themeSettings, onChangeThemePreset, onChangeThemeMode, isDark }) {
+        const cardStyle = isDark
+          ? 'border-slate-800 bg-slate-900 text-slate-100'
+          : 'border-slate-200 bg-white text-slate-900';
+
+        return (
+          <section className={`rounded-2xl border p-4 ${cardStyle}`}>
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold">ธีมสีและโหมดหน้าจอ</h2>
+                <p className="text-xs text-slate-400">บันทึกอัตโนมัติในเครื่อง (localStorage)</p>
+              </div>
+
+              <div
+                className={`inline-flex rounded-xl p-0.5 text-xs font-semibold ${
+                  isDark ? 'bg-slate-800' : 'bg-slate-100'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => onChangeThemeMode('light')}
+                  className={`rounded-lg px-2.5 py-1 transition ${
+                    !isDark
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  สว่าง
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangeThemeMode('dark')}
+                  className={`rounded-lg px-2.5 py-1 transition ${
+                    isDark
+                      ? 'bg-slate-950 text-white shadow-2xs'
+                      : 'text-slate-500 hover:text-slate-900'
+                  }`}
+                >
+                  มืด
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              {Object.values(THEME_PALETTES).map((palette) => {
+                const active = themeSettings.preset === palette.id;
+                return (
+                  <button
+                    key={palette.id}
+                    type="button"
+                    onClick={() => onChangeThemePreset(palette.id)}
+                    className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-left text-xs font-semibold transition ${
+                      active
+                        ? isDark
+                          ? 'border-white bg-slate-800 text-white'
+                          : 'border-slate-900 bg-slate-50 text-slate-900'
+                        : isDark
+                        ? 'border-slate-800 bg-slate-900 text-slate-300 hover:border-slate-700'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <span className={`h-3.5 w-3.5 shrink-0 rounded-full ${palette.swatch}`} />
+                    <span className="truncate">{palette.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        );
+      }
+
+      // =========================================================================
+      // 14. End-of-Month Summary Page
+      // =========================================================================
+      function SummaryPage({
+        state,
+        selectedMonth,
+        onChangeMonth,
+        summary,
+        onTransferNetToGoal,
+        onSaveNextMonthBudget,
+        onImportState,
+        onOpenEditBudget,
+        onResetToSample,
+        onClearAllData,
+        themeSettings,
+        onChangeThemePreset,
+        onChangeThemeMode,
+        theme,
+        isDark,
+        referenceDate = new Date(),
+      }) {
+        const fileInputRef = useRef(null);
+        const prevMonthKey = shiftMonthKey(selectedMonth, -1);
+        const prevSummary = useMemo(
+          () => calculateMonthlySummary(state, prevMonthKey, referenceDate),
+          [state, prevMonthKey, referenceDate]
+        );
+
+        const topCategories = useMemo(
+          () => getTopExpenseCategories(state.transactions, selectedMonth, 3),
+          [state.transactions, selectedMonth]
+        );
+
+        const allCategories = useMemo(
+          () => getAllExpenseCategories(state.transactions, selectedMonth),
+          [state.transactions, selectedMonth]
+        );
+
+        const categoryBarColors = [
+          'bg-emerald-600',
+          'bg-sky-600',
+          'bg-amber-500',
+          'bg-violet-600',
+          'bg-rose-500',
+          'bg-slate-500',
+        ];
+
+        const [selectedGoalId, setSelectedGoalId] = useState(
+          () => state.savingsGoals[0]?.id ?? ''
+        );
+        const [transferAmount, setTransferAmount] = useState('');
+
+        useEffect(() => {
+          if (state.savingsGoals.length === 0) {
+            setSelectedGoalId('');
+          } else if (!state.savingsGoals.some((g) => g.id === selectedGoalId)) {
+            setSelectedGoalId(state.savingsGoals[0].id);
+          }
+        }, [state.savingsGoals, selectedGoalId]);
+
+        const nextMonthKey = shiftMonthKey(selectedMonth, 1);
+        const existingNextBudget = state.budgetsByMonth?.[nextMonthKey];
+        const [nextSalary, setNextSalary] = useState('');
+        const [nextExtraIncome, setNextExtraIncome] = useState('');
+        const [nextSavingsTarget, setNextSavingsTarget] = useState('');
+        const [statusMessage, setStatusMessage] = useState(null);
+        const [confirmMode, setConfirmMode] = useState(null);
+
+        useEffect(() => {
+          setNextSalary(String(existingNextBudget?.baseSalary ?? summary.budget.baseSalary ?? 0));
+          setNextExtraIncome(String(existingNextBudget?.extraIncome ?? 0));
+          setNextSavingsTarget(
+            String(existingNextBudget?.monthlySavingsTarget ?? summary.budget.monthlySavingsTarget ?? 0)
+          );
+        }, [nextMonthKey, existingNextBudget, summary.budget]);
+
+        const handleTransferSubmit = (e) => {
+          e.preventDefault();
+          const amt = Number(transferAmount);
+          if (!selectedGoalId || !amt || amt <= 0) return;
+          if (amt > Math.max(0, summary.netRemaining)) {
+            setStatusMessage('ยอดที่โอนต้องไม่เกินเงินคงเหลือสุทธิของเดือนนี้ครับ');
+            return;
+          }
+          onTransferNetToGoal(selectedGoalId, amt, selectedMonth);
+          setTransferAmount('');
+          setStatusMessage(`โอนเงิน ฿${formatBaht(amt)} เข้ากระปุกเรียบร้อยแล้ว`);
+        };
+
+        const handleSaveNextMonth = (e) => {
+          e.preventDefault();
+          onSaveNextMonthBudget({
+            monthKey: nextMonthKey,
+            baseSalary: Math.max(0, Number(nextSalary) || 0),
+            extraIncome: Math.max(0, Number(nextExtraIncome) || 0),
+            monthlySavingsTarget: Math.max(0, Number(nextSavingsTarget) || 0),
+          });
+          setStatusMessage(`บันทึกงบประมาณสำหรับ ${formatThaiMonth(nextMonthKey)} เรียบร้อยแล้ว`);
+        };
+
+        const handleExportJson = () => {
+          const blob = new Blob([JSON.stringify(state, null, 2)], {
+            type: 'application/json',
+          });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `monthly-finance-backup-${selectedMonth}.json`;
+          a.click();
+          URL.revokeObjectURL(url);
+          setStatusMessage('ส่งออกไฟล์สำรองข้อมูล JSON เรียบร้อยแล้ว');
+        };
+
+        const handleExportCsv = () => {
+          const csv = exportTransactionsToCsv(state.transactions, selectedMonth);
+          const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `transactions-${selectedMonth}.csv`;
+          a.click();
+          URL.revokeObjectURL(url);
+          setStatusMessage(`ส่งออก CSV ของเดือน ${formatThaiMonth(selectedMonth)} เรียบร้อยแล้ว`);
+        };
+
+        const handleImportFile = (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            try {
+              const parsed = JSON.parse(String(reader.result));
+              if (!parsed || typeof parsed !== 'object') {
+                setStatusMessage('ไฟล์ JSON ไม่ถูกต้อง');
+                return;
+              }
+              onImportState({
+                budgetsByMonth:
+                  parsed.budgetsByMonth && typeof parsed.budgetsByMonth === 'object'
+                    ? parsed.budgetsByMonth
+                    : {},
+                transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
+                savingsGoals: Array.isArray(parsed.savingsGoals) ? parsed.savingsGoals : [],
+              });
+              setStatusMessage('นำเข้าข้อมูล JSON เรียบร้อยแล้ว');
+            } catch {
+              setStatusMessage('ไม่สามารถอ่านไฟล์ JSON ได้ กรุณาตรวจสอบรูปแบบไฟล์');
+            }
+          };
+          reader.readAsText(file);
+          e.target.value = '';
+        };
+
+        const handleConfirmResetOrClear = () => {
+          if (confirmMode === 'sample') {
+            onResetToSample();
+            setStatusMessage('รีเซ็ตข้อมูลกลับเป็นค่าเริ่มต้น (ข้อมูลตัวอย่าง) เรียบร้อยแล้ว');
+          } else if (confirmMode === 'empty') {
+            onClearAllData();
+            setStatusMessage('ล้างข้อมูลทั้งหมดและเคลียร์ LocalStorage เพื่อเริ่มใช้จริงแล้ว');
+          }
+          setConfirmMode(null);
+        };
+
+        const diffIncome = summary.totalIncome - prevSummary.totalIncome;
+        const diffExpense = summary.totalExpenses - prevSummary.totalExpenses;
+        const diffNet = summary.netRemaining - prevSummary.netRemaining;
+
+        const formatDelta = (val) => `${val >= 0 ? '+' : '-'}฿${formatBaht(Math.abs(val))}`;
+
+        const cardStyle = isDark
+          ? 'border-slate-800 bg-slate-900 text-slate-100'
+          : 'border-slate-200 bg-white text-slate-900';
+        const subBoxStyle = isDark ? 'bg-slate-800/80' : 'bg-slate-50';
+        const trackStyle = isDark ? 'bg-slate-800' : 'bg-slate-100';
+        const inputStyle = `${theme.focusBorder} ${
+          isDark
+            ? 'border-slate-700 bg-slate-800 text-slate-100 placeholder:text-slate-500'
+            : 'border-slate-200 bg-white text-slate-900 placeholder:text-slate-400'
+        }`;
+
+        return (
+          <div className="space-y-4 px-4 pb-24 pt-4">
+            <header className="flex items-center justify-between gap-2">
+              <div>
+                <h1 className="text-lg font-bold">สรุปสิ้นเดือน</h1>
+                <p className="text-xs text-slate-400">วิเคราะห์รายจ่าย ปิดงบ ธีม และสำรองข้อมูล</p>
+              </div>
+
+              <div
+                className={`flex items-center gap-1 rounded-xl border px-1.5 py-1 shadow-2xs ${cardStyle}`}
+              >
+                <button
+                  type="button"
+                  onClick={() => onChangeMonth(shiftMonthKey(selectedMonth, -1))}
+                  className="rounded-lg px-2 py-1 text-xs font-bold text-slate-400 hover:bg-slate-500/10"
+                  aria-label="เดือนก่อนหน้า"
+                >
+                  &lt;
+                </button>
+                <span className="min-w-[104px] text-center text-xs font-bold">
+                  {formatThaiMonth(selectedMonth)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onChangeMonth(shiftMonthKey(selectedMonth, 1))}
+                  className="rounded-lg px-2 py-1 text-xs font-bold text-slate-400 hover:bg-slate-500/10"
+                  aria-label="เดือนถัดไป"
+                >
+                  &gt;
+                </button>
+              </div>
+            </header>
+
+            {statusMessage && (
+              <div
+                className={`flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 text-xs font-medium ${theme.accentSoftBg}`}
+              >
+                <span>{statusMessage}</span>
+                <button
+                  type="button"
+                  onClick={() => setStatusMessage(null)}
+                  className="font-bold hover:underline"
+                >
+                  ปิด
+                </button>
+              </div>
+            )}
+
+            {/* Comparison with Previous Month */}
+            <section className={`rounded-2xl border p-4 ${cardStyle}`}>
+              <div className="mb-2.5 flex items-center justify-between">
+                <h2 className="text-sm font-bold">
+                  เทียบกับ {formatThaiMonth(prevMonthKey)}
+                </h2>
+                <button
+                  type="button"
+                  onClick={onOpenEditBudget}
+                  className={`text-xs font-semibold hover:underline ${theme.accentText}`}
+                >
+                  แก้ไขงบเดือนนี้
+                </button>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 text-xs tabular-nums">
+                <div className={`rounded-xl p-2.5 ${subBoxStyle}`}>
+                  <div className="text-slate-400">รายรับรวม</div>
+                  <div className="mt-0.5 text-sm font-bold">
+                    ฿{formatBaht(summary.totalIncome)}
+                  </div>
+                  <div
+                    className={`mt-0.5 text-[11px] font-semibold ${
+                      diffIncome >= 0 ? 'text-emerald-500' : 'text-rose-500'
+                    }`}
+                  >
+                    {formatDelta(diffIncome)}
+                  </div>
+                </div>
+
+                <div className={`rounded-xl p-2.5 ${subBoxStyle}`}>
+                  <div className="text-slate-400">รายจ่ายรวม</div>
+                  <div className="mt-0.5 text-sm font-bold">
+                    ฿{formatBaht(summary.totalExpenses)}
+                  </div>
+                  <div
+                    className={`mt-0.5 text-[11px] font-semibold ${
+                      diffExpense <= 0 ? 'text-emerald-500' : 'text-rose-500'
+                    }`}
+                  >
+                    {formatDelta(diffExpense)}
+                  </div>
+                </div>
+
+                <div className={`rounded-xl p-2.5 ${subBoxStyle}`}>
+                  <div className="text-slate-400">คงเหลือสุทธิ</div>
+                  <div className="mt-0.5 text-sm font-bold">
+                    ฿{formatBaht(summary.netRemaining)}
+                  </div>
+                  <div
+                    className={`mt-0.5 text-[11px] font-semibold ${
+                      diffNet >= 0 ? 'text-emerald-500' : 'text-rose-500'
+                    }`}
+                  >
+                    {formatDelta(diffNet)}
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* Top 3 Expense Categories */}
+            <section className={`rounded-2xl border p-4 ${cardStyle}`}>
+              <h2 className="mb-3 text-sm font-bold">Top 3 หมวดหมู่ที่ใช้จ่ายสูงสุด</h2>
+              {topCategories.length === 0 ? (
+                <p className="py-3 text-center text-xs text-slate-400">
+                  ยังไม่มีข้อมูลรายจ่ายในเดือนนี้
+                </p>
+              ) : (
+                <ul className="space-y-2.5">
+                  {topCategories.map((item, idx) => (
+                    <li key={item.category} className="space-y-1">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-semibold">
+                          #{idx + 1} {item.category}
+                        </span>
+                        <span className="font-bold tabular-nums">
+                          ฿{formatBaht(item.amount)} ({item.percentage}%)
+                        </span>
+                      </div>
+                      <div className={`h-2 w-full overflow-hidden rounded-full ${trackStyle}`}>
+                        <div
+                          className="h-full rounded-full bg-rose-500"
+                          style={{ width: `${item.percentage}%` }}
+                        />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            {/* All Expense Categories Stacked & Detailed Breakdown */}
+            <section className={`rounded-2xl border p-4 ${cardStyle}`}>
+              <div className="mb-3 flex items-center justify-between">
+                <h2 className="text-sm font-bold">สัดส่วนรายจ่ายทุกหมวดหมู่</h2>
+                <span className="text-xs text-slate-400 tabular-nums">
+                  {allCategories.length} หมวด · รวม ฿{formatBaht(summary.totalExpenses)}
+                </span>
+              </div>
+
+              {allCategories.length === 0 ? (
+                <p className="py-3 text-center text-xs text-slate-400">
+                  ยังไม่มีข้อมูลรายจ่ายในเดือนนี้
+                </p>
+              ) : (
+                <>
+                  <div
+                    className={`mb-4 flex h-3 w-full overflow-hidden rounded-full ${trackStyle}`}
+                    aria-label="แถบสัดส่วนรายจ่ายรวมทุกหมวดหมู่"
+                  >
+                    {allCategories.map((item, idx) => (
+                      <div
+                        key={item.category}
+                        className={`${
+                          categoryBarColors[idx % categoryBarColors.length]
+                        } h-full transition-all duration-300`}
+                        style={{ width: `${Math.max(item.percentage, 3)}%` }}
+                        title={`${item.category}: ${item.percentage}%`}
+                      />
+                    ))}
+                  </div>
+
+                  <ul className="space-y-2.5">
+                    {allCategories.map((item, idx) => {
+                      const colorClass = categoryBarColors[idx % categoryBarColors.length];
+                      return (
+                        <li key={item.category} className="space-y-1">
+                          <div className="flex items-center justify-between text-xs">
+                            <div className="flex items-center gap-2 font-medium">
+                              <span
+                                className={`inline-block h-2.5 w-2.5 rounded-full ${colorClass}`}
+                              />
+                              <span>{item.category}</span>
+                            </div>
+                            <span className="font-semibold tabular-nums">
+                              ฿{formatBaht(item.amount)} ({item.percentage}%)
+                            </span>
+                          </div>
+                          <div className={`h-1.5 w-full overflow-hidden rounded-full ${trackStyle}`}>
+                            <div
+                              className={`h-full rounded-full ${colorClass}`}
+                              style={{ width: `${item.percentage}%` }}
+                            />
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </>
+              )}
+            </section>
+
+            {/* Transfer Net Remaining into Savings Goal */}
+            <section className={`rounded-2xl border p-4 ${cardStyle}`}>
+              <h2 className="text-sm font-bold">โอนยอดเหลือเข้ากระปุก</h2>
+              <p className="mt-0.5 text-xs text-slate-400 tabular-nums">
+                เงินคงเหลือสุทธิเดือนนี้: <strong>฿{formatBaht(summary.netRemaining)}</strong>
+              </p>
+
+              {summary.netRemaining <= 0 || state.savingsGoals.length === 0 ? (
+                <p className={`mt-2.5 rounded-xl p-3 text-xs text-slate-400 ${subBoxStyle}`}>
+                  {state.savingsGoals.length === 0
+                    ? 'กรุณาสร้างกระปุกเงินเก็บในแท็บ "กระปุกเงินเก็บ" ก่อนโอนเงิน'
+                    : 'ไม่มีเงินคงเหลือสุทธิที่เป็นบวกให้โอนเข้ากระปุกในเดือนนี้'}
+                </p>
+              ) : (
+                <form onSubmit={handleTransferSubmit} className="mt-3 space-y-2.5">
+                  <select
+                    value={selectedGoalId}
+                    onChange={(e) => setSelectedGoalId(e.target.value)}
+                    aria-label="เลือกกระปุกเงินเก็บปลายทาง"
+                    className={`w-full rounded-xl border px-3 py-2 text-xs font-medium focus:outline-none ${inputStyle}`}
+                  >
+                    {state.savingsGoals.map((goal) => (
+                      <option key={goal.id} value={goal.id}>
+                        {goal.title} (ปัจจุบัน ฿{formatBaht(goal.currentAmount)})
+                      </option>
+                    ))}
+                  </select>
+
+                  <div className="flex gap-2">
+                    <input
+                      type="number"
+                      min={1}
+                      max={summary.netRemaining}
+                      step="any"
+                      value={transferAmount}
+                      onChange={(e) => setTransferAmount(e.target.value)}
+                      placeholder={`สูงสุด ฿${formatBaht(summary.netRemaining)}`}
+                      className={`flex-1 rounded-xl border px-3 py-2 text-sm font-semibold tabular-nums focus:outline-none ${inputStyle}`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setTransferAmount(String(summary.netRemaining))}
+                      className={`rounded-xl border px-3 py-2 text-xs font-semibold ${
+                        isDark
+                          ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
+                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      โอนทั้งหมด
+                    </button>
+                  </div>
+
+                  <button
+                    type="submit"
+                    className={`w-full rounded-2xl py-2.5 text-sm font-bold text-white shadow-sm transition active:scale-[0.99] ${theme.ctaBg}`}
+                  >
+                    ยืนยันโอนเข้ากระปุก
+                  </button>
+                </form>
+              )}
+            </section>
+
+            {/* Next Month Budget Quick Setup */}
+            <section className={`rounded-2xl border p-4 ${cardStyle}`}>
+              <h2 className="text-sm font-bold">
+                ตั้งงบล่วงหน้า ({formatThaiMonth(nextMonthKey)})
+              </h2>
+              <form onSubmit={handleSaveNextMonth} className="mt-3 space-y-2.5">
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-slate-400">
+                      เงินเดือน
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="any"
+                      value={nextSalary}
+                      onChange={(e) => setNextSalary(e.target.value)}
+                      className={`w-full rounded-xl border px-2.5 py-1.5 text-xs font-semibold tabular-nums ${inputStyle}`}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-slate-400">
+                      รายรับเสริม
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="any"
+                      value={nextExtraIncome}
+                      onChange={(e) => setNextExtraIncome(e.target.value)}
+                      className={`w-full rounded-xl border px-2.5 py-1.5 text-xs font-semibold tabular-nums ${inputStyle}`}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-slate-400">
+                      เป้าออม
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="any"
+                      value={nextSavingsTarget}
+                      onChange={(e) => setNextSavingsTarget(e.target.value)}
+                      className={`w-full rounded-xl border px-2.5 py-1.5 text-xs font-semibold tabular-nums ${inputStyle}`}
+                    />
+                  </div>
+                </div>
+                <button
+                  type="submit"
+                  className={`w-full rounded-xl py-2.5 text-xs font-bold text-white transition active:scale-[0.99] ${theme.ctaBg}`}
+                >
+                  บันทึกงบ {formatThaiMonth(nextMonthKey)}
+                </button>
+              </form>
+            </section>
+
+            {/* Theme Preset & Light/Dark Switcher */}
+            <ThemeSwitcherCard
+              themeSettings={themeSettings}
+              onChangeThemePreset={onChangeThemePreset}
+              onChangeThemeMode={onChangeThemeMode}
+              isDark={isDark}
+            />
+
+            {/* Export / Import */}
+            <section className={`rounded-2xl border p-4 ${cardStyle}`}>
+              <h2 className="text-sm font-bold">สำรองและกู้คืนข้อมูล</h2>
+              <p className="mt-0.5 text-xs text-slate-400">
+                บันทึกข้อมูลเก็บไว้ในเบราว์เซอร์อัตโนมัติ หรือส่งออกไฟล์เพื่อย้ายเครื่อง
+              </p>
+
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={handleExportJson}
+                  className={`rounded-xl border py-2 text-xs font-semibold ${
+                    isDark
+                      ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
+                      : 'border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-100'
+                  }`}
+                >
+                  Export JSON
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportCsv}
+                  className={`rounded-xl border py-2 text-xs font-semibold ${
+                    isDark
+                      ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
+                      : 'border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-100'
+                  }`}
+                >
+                  Export CSV ({formatThaiMonth(selectedMonth)})
+                </button>
+              </div>
+
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="application/json,.json"
+                onChange={handleImportFile}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className={`mt-2 w-full rounded-xl border border-dashed py-2 text-xs font-semibold ${
+                  isDark
+                    ? 'border-slate-700 text-slate-300 hover:bg-slate-800'
+                    : 'border-slate-300 text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                Import JSON (นำเข้าไฟล์สำรอง)
+              </button>
+            </section>
+
+            {/* Test Data Reset / Clear */}
+            <section
+              className={`rounded-2xl border p-4 ${
+                isDark
+                  ? 'border-rose-900/70 bg-slate-900 text-slate-100'
+                  : 'border-rose-200 bg-white text-slate-900'
+              }`}
+            >
+              <h2 className="text-sm font-bold">จัดการข้อมูลทดสอบ</h2>
+              <p className="mt-0.5 text-xs text-slate-400">
+                แนะนำให้ Export JSON สำรองไว้ก่อนหากมีข้อมูลจริงที่ต้องการเก็บไว้
+              </p>
+
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmMode('sample')}
+                  className={`rounded-xl border py-2 text-xs font-semibold ${
+                    isDark
+                      ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
+                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  รีเซ็ตค่าเริ่มต้น
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmMode('empty')}
+                  className="rounded-xl border border-rose-500/40 bg-rose-500/10 py-2 text-xs font-semibold text-rose-500 hover:bg-rose-500/20"
+                >
+                  ล้างข้อมูลทั้งหมด
+                </button>
+              </div>
+
+              {confirmMode && (
+                <div className="mt-3 rounded-xl border border-amber-400/50 bg-amber-500/10 p-3 text-xs">
+                  <p className="font-semibold text-amber-600 dark:text-amber-300">
+                    {confirmMode === 'empty'
+                      ? 'ยืนยันการล้างข้อมูลทั้งหมดและลบข้อมูลใน LocalStorage เพื่อเริ่มใช้งานจริง?'
+                      : 'ยืนยันการรีเซ็ตข้อมูลกลับเป็นค่าเริ่มต้น (ข้อมูลตัวอย่าง)?'}
+                  </p>
+                  <p className="mt-1 text-slate-500 dark:text-slate-300">
+                    {confirmMode === 'empty'
+                      ? 'รายการรายรับ-รายจ่าย กระปุกเงินเก็บ และงบประมาณที่บันทึกไว้จะถูกล้างออก'
+                      : 'ข้อมูลปัจจุบันจะถูกแทนที่ด้วยชุดข้อมูลตัวอย่างเริ่มต้น'}
+                  </p>
+                  <div className="mt-2.5 flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmMode(null)}
+                      className="rounded-lg border border-slate-300 bg-white px-3 py-1 font-medium text-slate-800"
+                    >
+                      ยกเลิก
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleConfirmResetOrClear}
+                      className={`rounded-lg px-3 py-1 font-bold text-white ${
+                        confirmMode === 'empty' ? 'bg-rose-600' : 'bg-slate-900'
+                      }`}
+                    >
+                      ยืนยันทำรายการ
+                    </button>
+                  </div>
+                </div>
+              )}
+            </section>
+          </div>
+        );
+      }
+
+      // =========================================================================
+      // 15. Main Application Container
+      // =========================================================================
+      function App() {
+        const now = useMemo(() => new Date(), []);
+        const [state, setState] = useState(() => loadFinanceState(now));
+        const [themeSettings, setThemeSettings] = useState(() => loadThemeSettings());
+        const [selectedMonth, setSelectedMonth] = useState(() => toMonthKey(now));
+        const [activeTab, setActiveTab] = useState('home');
+        const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
+        const [autoTriggerSlipOnOpen, setAutoTriggerSlipOnOpen] = useState(false);
+        const [isBudgetModalOpen, setIsBudgetModalOpen] = useState(false);
+        const [editingTransaction, setEditingTransaction] = useState(null);
+        const [viewingSlipTransaction, setViewingSlipTransaction] = useState(null);
+
+        useEffect(() => {
+          saveFinanceState(state);
+        }, [state]);
+
+        useEffect(() => {
+          saveThemeSettings(themeSettings);
+        }, [themeSettings]);
+
+        const isDark = themeSettings.mode === 'dark';
+        const theme = THEME_PALETTES[themeSettings.preset] || THEME_PALETTES.emerald;
+
+        const summary = useMemo(
+          () => calculateMonthlySummary(state, selectedMonth, now),
+          [state, selectedMonth, now]
+        );
+
+        const handleOpenQuickAddNormal = () => {
+          setAutoTriggerSlipOnOpen(false);
+          setIsQuickAddOpen(true);
+        };
+
+        const handleOpenSlipUploadDirectly = () => {
+          setAutoTriggerSlipOnOpen(true);
+          setIsQuickAddOpen(true);
+        };
+
+        const handleSaveSelectedMonthBudget = (nextBudget) => {
+          setState((prev) => ({
+            ...prev,
+            budgetsByMonth: {
+              ...prev.budgetsByMonth,
+              [nextBudget.monthKey]: nextBudget,
+            },
+          }));
+        };
+
+        const handleAddTransaction = (newTx) => {
+          const created = {
+            ...newTx,
+            id: createUid('tx'),
+          };
+          setState((prev) => ({
+            ...prev,
+            transactions: [created, ...prev.transactions],
+          }));
+        };
+
+        const handleUpdateTransaction = (updatedTx) => {
+          setState((prev) => ({
+            ...prev,
+            transactions: prev.transactions.map((tx) =>
+              tx.id === updatedTx.id ? updatedTx : tx
+            ),
+          }));
+        };
+
+        const handleDeleteTransaction = (id) => {
+          setState((prev) => ({
+            ...prev,
+            transactions: prev.transactions.filter((tx) => tx.id !== id),
+          }));
+        };
+
+        const handleCreateGoal = (newGoal) => {
+          const today = toIsoDate(now);
+          const initialAmount = Math.max(0, Number(newGoal.initialAmount) || 0);
+          const initialHistory =
+            initialAmount > 0
+              ? [
+                  {
+                    id: createUid('ledger'),
+                    action: 'deposit',
+                    amount: initialAmount,
+                    date: today,
+                    note: 'ยอดเริ่มต้นตอนสร้างกระปุก',
+                  },
+                ]
+              : [];
+
+          const createdGoal = {
+            id: createUid('goal'),
+            title: newGoal.title,
+            targetAmount: newGoal.targetAmount,
+            currentAmount: initialAmount,
+            deadline: newGoal.deadline,
+            history: initialHistory,
+          };
+
+          setState((prev) => ({
+            ...prev,
+            savingsGoals: [...prev.savingsGoals, createdGoal],
+          }));
+        };
+
+        const handleUpdateGoal = (updatedGoal) => {
+          setState((prev) => ({
+            ...prev,
+            savingsGoals: prev.savingsGoals.map((goal) =>
+              goal.id === updatedGoal.id ? updatedGoal : goal
+            ),
+          }));
+        };
+
+        const handleAdjustGoalAmount = (goalId, delta, note) => {
+          const today = toIsoDate(now);
+
+          setState((prev) => ({
+            ...prev,
+            savingsGoals: prev.savingsGoals.map((goal) => {
+              if (goal.id !== goalId) return goal;
+              const current = Number(goal.currentAmount) || 0;
+              const actualDelta =
+                delta < 0 ? -Math.min(current, Math.abs(delta)) : delta;
+              const nextAmount = Math.max(0, current + actualDelta);
+              const absAmount = Math.abs(actualDelta);
+
+              const nextHistory =
+                absAmount > 0
+                  ? [
+                      {
+                        id: createUid('ledger'),
+                        action: actualDelta >= 0 ? 'deposit' : 'withdraw',
+                        amount: absAmount,
+                        date: today,
+                        note,
+                      },
+                      ...(Array.isArray(goal.history) ? goal.history : []),
+                    ]
+                  : Array.isArray(goal.history)
+                  ? goal.history
+                  : [];
+
+              return {
+                ...goal,
+                currentAmount: nextAmount,
+                history: nextHistory,
+              };
+            }),
+          }));
+        };
+
+        const handleDeleteGoal = (goalId) => {
+          setState((prev) => ({
+            ...prev,
+            savingsGoals: prev.savingsGoals.filter((goal) => goal.id !== goalId),
+          }));
+        };
+
+        const handleTransferNetToGoal = (goalId, amount, monthKey) => {
+          const targetGoal = state.savingsGoals.find((g) => g.id === goalId);
+          const transferTx = {
+            id: createUid('tx'),
+            monthKey,
+            type: 'expense',
+            category: 'เงินเก็บ/ออมเงิน',
+            amount,
+            date: toIsoDate(now),
+            note: `โอนยอดเหลือเข้ากระปุก ${targetGoal?.title ?? ''}`.trim(),
+          };
+
+          setState((prev) => ({
+            ...prev,
+            transactions: [transferTx, ...prev.transactions],
+            savingsGoals: prev.savingsGoals.map((goal) =>
+              goal.id === goalId
+                ? {
+                    ...goal,
+                    currentAmount: (Number(goal.currentAmount) || 0) + amount,
+                    history: [
+                      {
+                        id: createUid('ledger'),
+                        action: 'deposit',
+                        amount,
+                        date: toIsoDate(now),
+                        note: `โอนยอดเหลือสิ้นเดือน (${monthKey})`,
+                      },
+                      ...(Array.isArray(goal.history) ? goal.history : []),
+                    ],
+                  }
+                : goal
+            ),
+          }));
+        };
+
+        const handleImportState = (nextState) => {
+          setState(nextState);
+        };
+
+        const handleResetToSample = () => {
+          const sampleState = createInitialFinanceState(now);
+          saveFinanceState(sampleState);
+          setState(sampleState);
+          setSelectedMonth(toMonthKey(now));
+        };
+
+        const handleClearAllData = () => {
+          clearStoredFinanceState();
+          const emptyState = createEmptyFinanceState(now);
+          saveFinanceState(emptyState);
+          setState(emptyState);
+          setSelectedMonth(toMonthKey(now));
+        };
+
+        return (
+          <div
+            className={`min-h-screen transition-colors sm:py-4 ${
+              isDark ? 'bg-slate-950 text-slate-100' : 'bg-slate-100 text-slate-900'
+            }`}
+          >
+            <div
+              className={`mx-auto min-h-screen max-w-md shadow-sm transition-colors sm:min-h-[calc(100vh-2rem)] sm:rounded-3xl sm:border ${
+                isDark
+                  ? 'bg-slate-950 sm:border-slate-800'
+                  : 'bg-slate-50 sm:border-slate-200/90'
+              }`}
+            >
+              {activeTab === 'home' && (
+                <HomePage
+                  selectedMonth={selectedMonth}
+                  onChangeMonth={setSelectedMonth}
+                  summary={summary}
+                  allTransactions={state.transactions}
+                  onEditTransaction={(tx) => setEditingTransaction(tx)}
+                  onDeleteTransaction={handleDeleteTransaction}
+                  onOpenQuickAdd={handleOpenQuickAddNormal}
+                  onOpenSlipUpload={handleOpenSlipUploadDirectly}
+                  onOpenEditBudget={() => setIsBudgetModalOpen(true)}
+                  onViewSlip={(tx) => setViewingSlipTransaction(tx)}
+                  theme={theme}
+                  isDark={isDark}
+                />
+              )}
+
+              {activeTab === 'savings' && (
+                <SavingsPage
+                  goals={state.savingsGoals}
+                  onCreateGoal={handleCreateGoal}
+                  onUpdateGoal={handleUpdateGoal}
+                  onAdjustGoalAmount={handleAdjustGoalAmount}
+                  onDeleteGoal={handleDeleteGoal}
+                  theme={theme}
+                  isDark={isDark}
+                />
+              )}
+
+              {activeTab === 'summary' && (
+                <SummaryPage
+                  state={state}
+                  selectedMonth={selectedMonth}
+                  onChangeMonth={setSelectedMonth}
+                  summary={summary}
+                  onTransferNetToGoal={handleTransferNetToGoal}
+                  onSaveNextMonthBudget={handleSaveSelectedMonthBudget}
+                  onImportState={handleImportState}
+                  onOpenEditBudget={() => setIsBudgetModalOpen(true)}
+                  onResetToSample={handleResetToSample}
+                  onClearAllData={handleClearAllData}
+                  themeSettings={themeSettings}
+                  onChangeThemePreset={(preset) =>
+                    setThemeSettings((prev) => ({ ...prev, preset }))
+                  }
+                  onChangeThemeMode={(mode) =>
+                    setThemeSettings((prev) => ({ ...prev, mode }))
+                  }
+                  theme={theme}
+                  isDark={isDark}
+                  referenceDate={now}
+                />
+              )}
+
+              <BottomNav
+                activeTab={activeTab}
+                onChangeTab={setActiveTab}
+                theme={theme}
+                isDark={isDark}
+              />
+
+              <QuickExpenseSheet
+                isOpen={isQuickAddOpen}
+                autoTriggerSlip={autoTriggerSlipOnOpen}
+                onClearAutoTriggerSlip={() => setAutoTriggerSlipOnOpen(false)}
+                onClose={() => setIsQuickAddOpen(false)}
+                onAddTransaction={handleAddTransaction}
+                theme={theme}
+                isDark={isDark}
+                referenceDate={now}
+              />
+
+              <MonthlyBudgetModal
+                isOpen={isBudgetModalOpen}
+                monthKey={selectedMonth}
+                currentBudget={summary.budget}
+                onClose={() => setIsBudgetModalOpen(false)}
+                onSaveBudget={handleSaveSelectedMonthBudget}
+                theme={theme}
+                isDark={isDark}
+              />
+
+              <EditTransactionModal
+                transaction={editingTransaction}
+                onClose={() => setEditingTransaction(null)}
+                onSaveTransaction={handleUpdateTransaction}
+                theme={theme}
+                isDark={isDark}
+                referenceDate={now}
+              />
+
+              <SlipPreviewModal
+                transaction={viewingSlipTransaction}
+                isDark={isDark}
+                onClose={() => setViewingSlipTransaction(null)}
+              />
+            </div>
+          </div>
+        );
+      }
+
+      const rootEl = document.getElementById('root');
+      if (rootEl && window.ReactDOM && typeof window.ReactDOM.createRoot === 'function') {
+        window.ReactDOM.createRoot(rootEl).render(<App />);
+      } else if (rootEl) {
+        rootEl.innerHTML =
+          '<div style="padding:24px;font-family:sans-serif;color:#0f172a">ไม่สามารถโหลดไลบรารี ReactDOM ได้ กรุณาตรวจสอบการเชื่อมต่ออินเทอร์เน็ตหรือลองรีเฟรชหน้าใหม่อีกครั้ง</div>';
+      }
+    </script>
+  </body>
+</html>
